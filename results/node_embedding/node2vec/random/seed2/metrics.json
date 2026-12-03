@@ -1,0 +1,51 @@
+{
+  "method": "node2vec",
+  "family": "node_embedding",
+  "deep_dive": true,
+  "scenario": "random",
+  "seed": 2,
+  "hits": {
+    "train": {
+      "10": 0.36586535220130495,
+      "20": 0.4970372090584243,
+      "50": 0.6297822292473537
+    },
+    "valid": {
+      "10": 0.31004052768392903,
+      "20": 0.43721205492587406,
+      "50": 0.5735304032542007
+    },
+    "test": {
+      "10": 0.27588790087572757,
+      "20": 0.34589366914127756,
+      "50": 0.5184322303710418
+    }
+  },
+  "train_seconds": 488.036,
+  "inference_seconds": 0.065,
+  "num_params": 875393,
+  "hardware": "NVIDIA GB10",
+  "config": {
+    "embedding_dim": 128,
+    "walk_length": 40,
+    "context_size": 20,
+    "walks_per_node": 10,
+    "p": 1.0,
+    "q": 4.0,
+    "num_negative_samples": 1,
+    "embedding_epochs": 100,
+    "embedding_lr": 0.01,
+    "embedding_batch_size": 256,
+    "num_workers": 4,
+    "hidden_channels": 512,
+    "num_layers": 3,
+    "dropout": 0.3,
+    "scorer_epochs": 500,
+    "scorer_lr": 0.005,
+    "scorer_batch_size": 65536,
+    "negatives": "non_edge",
+    "eval_every": 5,
+    "patience": 25
+  },
+  "git_commit": "dd965ed"
+}
