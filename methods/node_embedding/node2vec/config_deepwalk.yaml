@@ -1,0 +1,35 @@
+# DeepWalk = node2vec with p = q = 1 (unbiased, first-order random walks).
+#
+# Perozzi et al. (KDD 2014) predates node2vec; Grover & Leskovec (KDD 2016) showed it is the
+# special case of their walk where neither the return bias p nor the in-out bias q is applied.
+# Everything else here is identical to config.yaml, so a run of this config isolates the effect
+# of the p/q bias alone.
+#
+# This is also exactly what OGB's own "node2vec" baseline runs (its script never passes p/q),
+# so this config is the one to compare against the paper's 23.26 ± 2.09 (percent).
+#
+# Run it through the deepwalk subclass so results land in results/node_embedding/deepwalk/:
+#   python -m common.cli --method methods.node_embedding.deepwalk.model:DeepWalkPredictor \
+#       --config methods/node_embedding/node2vec/config_deepwalk.yaml --scenario official --seeds 0-4
+
+embedding_dim: 128
+walk_length: 40
+context_size: 20
+walks_per_node: 10
+p: 1.0                      # no return bias
+q: 1.0                      # no in-out bias  -> plain DeepWalk
+num_negative_samples: 1
+embedding_epochs: 100
+embedding_lr: 0.01
+embedding_batch_size: 256
+num_workers: 4
+
+hidden_channels: 256
+num_layers: 3
+dropout: 0.5
+scorer_epochs: 200
+scorer_lr: 0.01
+scorer_batch_size: 65536
+negatives: non_edge
+eval_every: 1
+patience: 50

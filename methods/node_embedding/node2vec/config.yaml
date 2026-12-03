@@ -1,0 +1,32 @@
+# node2vec on ogbl-ddi.
+#
+# Stage 1 (walks + skip-gram) and stage 2 (MLP scorer) hyperparameters are the OGB ogbl-ddi
+# baseline's defaults, from examples/linkproppred/ddi/node2vec.py and mlp.py in
+# https://github.com/snap-stanford/ogb. Only `p`/`q` differ — see below.
+
+# --- stage 1: biased random walks + skip-gram with negative sampling -----------------
+embedding_dim: 128          # OGB node2vec.py --embedding_dim
+walk_length: 40             # OGB --walk_length
+context_size: 20            # OGB --context_size (skip-gram window)
+walks_per_node: 10          # OGB --walks_per_node
+# OGB's "node2vec" row never passes p/q, so it runs PyG's defaults p = q = 1 — uniform walks,
+# i.e. DeepWalk. These values are what makes this run node2vec rather than DeepWalk: q < 1
+# biases walks outward (DFS-like, structural/community signal). Chosen on valid Hits@20, see README.
+p: 1.0                      # return parameter
+q: 0.5                      # in-out parameter
+num_negative_samples: 1
+embedding_epochs: 100       # OGB --epochs
+embedding_lr: 0.01          # OGB --lr (SparseAdam)
+embedding_batch_size: 256   # OGB --batch_size (start nodes per step)
+num_workers: 4              # OGB node2vec.py loader num_workers
+
+# --- stage 2: MLP link scorer on the Hadamard product z_u * z_v ----------------------
+hidden_channels: 256        # OGB mlp.py --hidden_channels
+num_layers: 3               # OGB --num_layers
+dropout: 0.5                # OGB --dropout
+scorer_epochs: 200          # OGB --epochs
+scorer_lr: 0.01             # OGB --lr (Adam)
+scorer_batch_size: 65536    # OGB --batch_size (64 * 1024)
+negatives: non_edge         # resample negatives that collide with a train edge (as OGB's negative_sampling)
+eval_every: 1               # valid Hits@20 after every scorer epoch
+patience: 50                # early stopping on valid Hits@20

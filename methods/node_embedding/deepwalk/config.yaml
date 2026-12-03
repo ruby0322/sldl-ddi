@@ -1,0 +1,25 @@
+# DeepWalk = node2vec with p = q = 1. The canonical copy of these hyperparameters lives in
+# methods/node_embedding/node2vec/config_deepwalk.yaml; this file is a convenience alias so the
+# folder follows the repo's one-config-per-method layout. Keep the two in sync.
+
+embedding_dim: 128
+walk_length: 40
+context_size: 20
+walks_per_node: 10
+p: 1.0
+q: 1.0
+num_negative_samples: 1
+embedding_epochs: 100
+embedding_lr: 0.01
+embedding_batch_size: 256
+num_workers: 4
+
+hidden_channels: 256
+num_layers: 3
+dropout: 0.5
+scorer_epochs: 200
+scorer_lr: 0.01
+scorer_batch_size: 65536
+negatives: non_edge
+eval_every: 1
+patience: 50
