@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import os
 import re
 import shutil
@@ -37,6 +38,10 @@ _NUMPY_SAFE_GLOBALS = [
     np.dtype,
     type(np.dtype(np.int64)),
 ]
+
+# Split randomness uses seed + SPLIT_SEED_OFFSET so it never shares a stream with the generator
+# set_seed(seed) hands to methods (or with torch's global RNG, which set_seed also seeds with `seed`).
+SPLIT_SEED_OFFSET = 1_000_003
 
 _SCENARIO = re.compile(r"^edges(\d+(?:\.\d+)?)$")
 
@@ -93,7 +98,7 @@ def subsample_train(split: Split, ratio: float, seed: int) -> Split:
     if not 0 < ratio <= 1:
         raise ValueError(f"ratio must be in (0, 1], got {ratio}")
     edges = split["train"]["edge"]
-    g = torch.Generator().manual_seed(seed)
+    g = torch.Generator().manual_seed(seed + SPLIT_SEED_OFFSET)
     keep = torch.randperm(edges.shape[0], generator=g)[: round(ratio * edges.shape[0])]
     return {"train": {"edge": edges[keep.sort().values]}, **_copy_eval(split)}
 
@@ -106,7 +111,7 @@ def _pair_keys(edges: torch.Tensor, num_nodes: int) -> torch.Tensor:
 
 def random_resplit(split: Split, num_nodes: int, seed: int) -> Split:
     """Pool all positives, reshuffle into the official sizes, and draw fresh valid/test negatives."""
-    g = torch.Generator().manual_seed(seed)
+    g = torch.Generator().manual_seed(seed + SPLIT_SEED_OFFSET)
     parts = ("train", "valid", "test")
     sizes = [split[p]["edge"].shape[0] for p in parts]
     pos = torch.cat([split[p]["edge"] for p in parts])
@@ -140,6 +145,19 @@ def train_edge_index(split: Split) -> torch.Tensor:
     """Training edges in both directions, shape [2, 2 * E_train], for message passing / neighbour counts."""
     e = split["train"]["edge"].t()
     return torch.cat([e, e.flip(0)], dim=1)
+
+
+def split_fingerprint(split: Split) -> str:
+    """16-hex sha256 of every split tensor (parts in train/valid/test order, keys sorted).
+
+    Teammates compare this to check they are evaluating on byte-identical data.
+    """
+    h = hashlib.sha256()
+    for part in ("train", "valid", "test"):
+        for key in sorted(split.get(part, {})):
+            h.update(f"{part}/{key}".encode())
+            h.update(split[part][key].to(torch.int64).contiguous().numpy().tobytes())
+    return h.hexdigest()[:16]
 
 
 def load_ddi(scenario: str = "official", seed: int = 0, root: str = "data") -> tuple[int, Split]:

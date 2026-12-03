@@ -26,7 +26,10 @@ def _check(name: str, t: torch.Tensor) -> torch.Tensor:
 
 
 def evaluate(pos: torch.Tensor, neg: torch.Tensor, ks: tuple[int, ...] = (10, 20, 50)) -> dict[str, float]:
-    """Return {"10": hits@10, "20": hits@20, "50": hits@50} as fractions in [0, 1]."""
+    """Return {"10": hits@10, "20": hits@20, "50": hits@50} as FRACTIONS in [0, 1].
+
+    The OGB paper and leaderboard report percentages: 0.5390 here = 53.90 there.
+    """
     pos, neg = _check("positive", pos), _check("negative", neg)
     out: dict[str, float] = {}
     for k in ks:

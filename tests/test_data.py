@@ -82,3 +82,53 @@ def test_load_official_counts():
     assert sum(split[p]["edge"].shape[0] for p in ["train", "valid", "test"]) == 1_334_889
     assert "edge_neg" in split["valid"] and "edge_neg" in split["test"]
     assert split["train"]["edge"].dtype == torch.long
+
+
+def test_split_randomness_is_independent_of_method_seed(toy_split):
+    """The split must not reuse the stream that set_seed(seed) hands to methods."""
+    _, split = toy_split
+    picked = subsample_train(split, 0.5, seed=0)["train"]["edge"]
+    same_stream = torch.randperm(10, generator=torch.Generator().manual_seed(0))[:5].sort().values
+    assert not torch.equal(picked, split["train"]["edge"][same_stream])
+
+
+def test_split_fingerprint_is_order_sensitive_and_stable(toy_split):
+    from common.data import split_fingerprint
+    _, split = toy_split
+    fp = split_fingerprint(split)
+    assert len(fp) == 16 and fp == split_fingerprint(split)
+    swapped = {**split, "valid": split["test"], "test": split["valid"]}
+    assert split_fingerprint(swapped) != fp
+
+
+# Pinned on torch 2.15.0 / numpy 2.5.3. Every teammate runs `pytest -m data` once on their own machine:
+# a mismatch means their torch build draws different random numbers, so their edges0.5 / random
+# results would be computed on different data than everyone else's.
+EXPECTED_FINGERPRINTS = {"official": "2fd5f8c0449c19e7", "edges0.5": "bc889b8b3062b96b", "random": "7898d5a1c50eb309"}
+
+
+@pytest.mark.data
+@pytest.mark.parametrize("scenario", sorted(EXPECTED_FINGERPRINTS))
+def test_split_fingerprint_matches_team_reference(scenario):
+    from common.data import split_fingerprint
+    _, split = load_ddi(scenario, seed=0)
+    assert split_fingerprint(split) == EXPECTED_FINGERPRINTS[scenario], (
+        f"{scenario} seed 0 differs from the team reference — tell the data/eval owner your torch/numpy versions")
+
+
+@pytest.mark.data
+def test_real_derived_scenarios_do_not_leak():
+    n, official = load_ddi("official", seed=0)
+    pos = lambda s: {tuple(sorted(p)) for part in ("train", "valid", "test") for p in s[part]["edge"].tolist()}
+    half = load_ddi("edges0.5", seed=0)[1]
+    assert _pairs(half["train"]["edge"]) <= _pairs(official["train"]["edge"])
+    for part in ("valid", "test"):
+        for key in ("edge", "edge_neg"):
+            assert torch.equal(half[part][key], official[part][key])
+    rnd = load_ddi("random", seed=0)[1]
+    tr, va, te = (_pairs(rnd[p]["edge"]) for p in ("train", "valid", "test"))
+    assert not (tr & va) and not (tr & te) and not (va & te)
+    all_pos = pos(official)
+    assert tr | va | te == all_pos
+    negs = [tuple(sorted(p)) for part in ("valid", "test") for p in rnd[part]["edge_neg"].tolist()]
+    assert not set(negs) & all_pos and len(negs) == len(set(negs)) and all(u != v for u, v in negs)

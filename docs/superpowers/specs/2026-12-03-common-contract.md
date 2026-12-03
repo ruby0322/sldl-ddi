@@ -32,7 +32,7 @@ Presentation 2026-12-17 (23 min talk + 7 min pre-recorded demo); everything uplo
 ## Rules every method follows
 - Train only on training edges; choose hyperparameters / early stopping on valid Hits@20; touch test once.
 - At least 5 seeds; report mean ± std.
-- Reference test Hits@20 from the OGB paper (Table 11): node2vec 23.26 ± 2.09, GCN 37.07 ± 5.07, GraphSAGE 53.90 ± 4.74, matrix factorization 13.68 ± 4.75; GraphSAGE on a random split 80.88 ± 2.42.
+- Reference test Hits@20 from the OGB paper (Table 11, percentages; our code reports fractions, 0.5390 = 53.90%): node2vec 23.26 ± 2.09, GCN 37.07 ± 5.07, GraphSAGE 53.90 ± 4.74, matrix factorization 13.68 ± 4.75; GraphSAGE on a random split 80.88 ± 2.42.
 - One-command rerun; a single training run finishes within 30 minutes on the course workstation.
 
 ## Output layout

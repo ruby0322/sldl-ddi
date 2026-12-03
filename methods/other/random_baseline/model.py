@@ -14,7 +14,7 @@ from common.interface import LinkPredictor
 
 
 class RandomPredictor(LinkPredictor):
-    name = "random"
+    name = "random_baseline"
     family = "other"
     deep_dive = False
 

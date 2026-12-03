@@ -20,7 +20,8 @@ python -m common.cli --method methods.other.random_baseline.model:RandomPredicto
     --config methods/other/random_baseline/config.yaml --scenario official --seeds 0-4
 ```
 
-Expected: test Hits@20 close to 0 (it is a random scorer). Results go to `results/other/random/official/seed<k>/`.
+Expected: test Hits@20 close to 0 (it is a random scorer). Results go to `results/other/random_baseline/official/seed<k>/`.
+On a new machine, also run `pytest -m data` once (see AGENTS.md).
 
 ## Repository layout
 

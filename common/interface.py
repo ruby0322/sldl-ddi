@@ -17,7 +17,8 @@ class LinkPredictor(abc.ABC):
 
     @abc.abstractmethod
     def fit(self, num_nodes: int, split: Split, cfg: dict, generator: torch.Generator) -> list[dict]:
-        """Train on split['train'] only; use split['valid'] for model selection; never read split['test'].
+        """Train on split['train']; use split['valid'] for model selection. `split` holds copies of
+        'train' and 'valid' only — test is never passed to fit.
 
         Return one log row per epoch with at least epoch, loss, valid_hits20, seconds
         (compute valid_hits20 with common.evaluate.evaluate). Heuristics return [].

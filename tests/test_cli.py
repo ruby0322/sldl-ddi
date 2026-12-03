@@ -20,8 +20,8 @@ def test_cli_runs_random_baseline_on_toy(tmp_path, toy_split, capsys):
           "--scenario", "official", "--seeds", "0-1", "--results-root", str(tmp_path)],
          loader=lambda scenario, seed, root: toy_split)
     for seed in (0, 1):
-        m = json.loads((results_dir(str(tmp_path), "other", "random", "official", seed) / "metrics.json").read_text())
-        assert m["method"] == "random" and m["seed"] == seed
+        m = json.loads((results_dir(str(tmp_path), "other", "random_baseline", "official", seed) / "metrics.json").read_text())
+        assert m["method"] == "random_baseline" and m["seed"] == seed
     out = capsys.readouterr().out
     assert "seed=0" in out and "seed=1" in out and "test@20 mean" in out
 

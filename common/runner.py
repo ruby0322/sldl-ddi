@@ -1,6 +1,7 @@
 """load -> fit -> score -> evaluate -> save, for one method, scenario and seed."""
 from __future__ import annotations
 
+import json
 import platform
 import subprocess
 import time
@@ -54,12 +55,21 @@ def run(predictor: LinkPredictor, cfg: dict, scenario: str, seed: int, results_r
     if (out_dir / "metrics.json").exists() and not overwrite:  # fail before spending time on training
         raise FileExistsError(f"{out_dir} already has results; pass overwrite=True (CLI: --overwrite)")
 
+    try:
+        json.dumps(cfg)
+    except TypeError as e:  # fail now, not after a long training run
+        raise TypeError(f"config must be JSON-serializable (it is saved in metrics.json): {e}") from None
+
     generator = set_seed(seed)
     num_nodes, split = loader(scenario, seed, data_root)
+    # fit sees train and valid only, as copies: it can neither read test nor alter what gets evaluated.
+    fit_split = {p: {k: v.clone() for k, v in split[p].items()} for p in ("train", "valid")}
 
     t0 = time.perf_counter()
-    log_rows = predictor.fit(num_nodes, split, cfg, generator)
+    log_rows = predictor.fit(num_nodes, fit_split, cfg, generator)
     train_seconds = time.perf_counter() - t0
+    if not isinstance(log_rows, list) or not all(isinstance(r, dict) for r in log_rows):
+        raise TypeError(f"{predictor.name}.fit must return a list of dicts (log rows), got {type(log_rows).__name__}")
 
     t0 = time.perf_counter()
     scores = {p: {"pos": score_in_batches(predictor, split[p]["edge"]),
