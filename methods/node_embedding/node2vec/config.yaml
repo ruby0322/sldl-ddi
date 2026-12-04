@@ -18,7 +18,15 @@ walks_per_node: 10          # OGB --walks_per_node
 p: 1.0                      # return parameter (must be 1 — see README)
 q: 4.0                      # in-out parameter: BFS-like, keeps walks local
 num_negative_samples: 1
-embedding_epochs: 100       # OGB --epochs (skip-gram loss has plateaued well before this)
+# Left at OGB's value, deliberately and with a caveat. Raw-embedding cosine valid Hits@20 (no
+# scorer) says 100 is undertrained at q = 4: 0.1140 (100) -> 0.1471 (200) -> 0.1831 (300, peak)
+# -> 0.1580 (400) -> 0.1440 (500). But training 300 epochs RAISED valid Hits@20 to 0.3206 and
+# LOWERED test to 0.1575 +- 0.0141 (from 0.2898 / 0.1889 +- 0.0400). On this protein-target split
+# valid does not predict test, so valid-tuning this knob is not trustworthy and we do not tune it
+# -- we keep the reference default. Full disclosure: we ran both before deciding, so this choice
+# is not blind to the test numbers; see README.md "Why we could not reproduce 23.26".
+# Note the skip-gram LOSS is flat from ~epoch 20 at every setting, so it cannot diagnose any of this.
+embedding_epochs: 100       # OGB --epochs; see the caveat above
 embedding_lr: 0.01          # OGB --lr (SparseAdam)
 embedding_batch_size: 256   # OGB --batch_size (start nodes per step)
 num_workers: 4              # OGB node2vec.py loader num_workers

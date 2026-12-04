@@ -102,6 +102,30 @@ Mean ± sample sd over seeds 0–4, fractions, scored by `common.evaluate`:
 The paper's row is DeepWalk in disguise (its script never sets $p$ or $q$), so the honest comparison
 to it is our 0.1539. See `README.md` for what was checked in chasing that gap.
 
+## The slide worth stealing: valid does not predict test here
+
+Across our 5 seeds, the seed with the **worst** validation score has the **best** test score:
+
+| seed | valid | test |
+|---|---|---|
+| 0 | 0.3366 | 0.1853 |
+| 3 | **0.2387** (lowest) | **0.2497** (highest) |
+
+Because `ogbl-ddi`'s official split groups drugs by protein target, validation and test are not
+samples from the same distribution. Early stopping and hyperparameter search on validation — the
+standard recipe, and what OGB's own script does — is therefore close to a lottery with respect to
+test.
+
+We have a clean demonstration. Stage 1 at OGB's 100 epochs is measurably undertrained at $q = 4$
+(raw-embedding cosine valid Hits@20 peaks at 0.1831 at 300 epochs, versus 0.1140 at 100). Retraining
+all 5 seeds at 300 epochs improved the embedding by 61% on that measure, **raised validation Hits@20
+from 0.2898 to 0.3206, and lowered test Hits@20 from 0.1889 to 0.1575.** Doing the "right" thing by
+the validation set made the reported metric worse.
+
+The methodological point for the audience: *a validation split inherits the bias of how it was cut.*
+When the split is deliberately adversarial, a better validation score is not evidence of a better
+model, and a benchmark number selected on validation carries that lottery inside it.
+
 ## Pros and cons — all backed by the table above
 
 **Pros**

@@ -142,45 +142,118 @@ Per-seed test Hits@20 on `official` — the spread is the point, not a footnote:
    co-occurrence statistics; `ogbl-ddi` at full density already has an average degree around 500,
    and the method leans on that hard.
 
-### The gap against the published number
+### Why we could not reproduce 23.26
 
-The reference is OGB's Table 11: node2vec test Hits@20 **23.26 ± 2.09 percent**, i.e. 0.2326 ± 0.0209
-as a fraction. Two comparisons, and they say different things:
+**Short version: we could not, and we think the published figure is not reachable as a 5-seed mean
+with this code path. Below is the whole evidence chain, including the parts where we were wrong.**
+
+The reference is OGB Table 11: node2vec test Hits@20 **23.26 ± 2.09 percent** = 0.2326 ± 0.0209.
 
 | | test Hits@20 | vs reference |
 |---|---|---|
 | OGB paper, "node2vec" row | 0.2326 ± 0.0209 | — |
 | ours, `config.yaml` (`q = 4`) | 0.1889 ± 0.0400 | 0.044 low; intervals overlap |
-| ours, `config_deepwalk.yaml` (`q = 1`) | 0.1539 ± 0.0104 | 0.079 low; intervals **do not** overlap |
+| ours, `config_deepwalk.yaml` (`q = 1`) | 0.1539 ± 0.0104 | 0.079 low; intervals do **not** overlap |
 
-The second row is the honest comparison, because **OGB's own script never passes `p` or `q`** — their
-published "node2vec" is DeepWalk. So the real discrepancy to account for is 0.1539 against 0.2326, and
-it is not explained by seed noise.
+The bottom row is the honest comparison: we read OGB's `examples/linkproppred/ddi/node2vec.py` and
+it never passes `p` or `q`, so their published "node2vec" runs PyG's defaults `p = q = 1` — it is
+DeepWalk. Our `q = 4` row is an improvement on their baseline, not a reproduction of it.
 
-Things that were checked and are **not** the cause:
+#### Ruled out, with evidence
 
-- **Not a leakage or graph-construction difference.** OGB's `raw/num-edge-list.csv.gz` says 1,067,911
-  edges; `common.data.train_edge_index` yields exactly that many train edges. The walks run on the
-  identical graph.
-- **Not early stopping.** Running OGB's protocol verbatim (no early stop, evaluate every 5 epochs,
-  take the last model) gives 0.1264 — *worse* than our early-stopped 0.1539, not better.
-- **Not an under-trained stage 1.** The skip-gram loss is flat from roughly epoch 20 of 100.
-- **Not a scoring artefact.** Hits@20 counts a positive only if it scores strictly above the 20th
-  negative; we checked for sigmoid saturation and ties at the threshold and found none (max positive
-  0.998, max negative 0.974, zero exact ties, and strictly-greater and greater-or-equal agree).
+- **Not the data.** Our `official` split is byte-identical to OGB's own split files — train
+  1,067,911 / valid 133,489 (+101,882 neg) / test 133,489 (+95,599 neg), `torch.equal` true on
+  every tensor. Dataset `version = 1`, the same one the paper used.
+- **Not the metric.** `common.evaluate` wraps OGB's own `Evaluator(name="ogbl-ddi")`.
+- **Not leakage in their baseline.** `raw/edge.csv.gz` has exactly 1,067,911 rows against
+  1,334,889 total interactions, so their `data.edge_index` is the training graph only. Their walks
+  do not see valid or test edges, and neither do ours.
+- **Not early stopping.** Running their protocol verbatim (no early stop, last model) gives 0.1264,
+  *worse* than our early-stopped 0.1539.
+- **Not scoring saturation or ties.** The largest logit is about 8.5, where float32 still resolves
+  logit differences to ~3e-4; strictly-greater and greater-or-equal agree exactly.
 
-What is left, honestly stated: we could not reproduce the published figure with the published
-hyperparameters, and we do not know exactly why. The most plausible remaining explanation is **version
-drift plus genuinely high variance**. The leaderboard entry dates from 2020–21, against a much older
-PyG whose walk and skip-gram implementations have since been rewritten (`pyg-lib` did not exist). And
-this dataset's variance is large enough that the question is partly ill-posed: our own per-seed test
-scores on `official` run from 0.1419 to 0.2497, so a single lucky seed already clears the published
-*mean*, and the paper's own ± 2.09 shows they saw the same instability. The right panel of
-`method_card_figure.png` shows why — valid Hits@20 swings by several points between neighbouring
-epochs, so whichever epoch model selection happens to land on moves the final number.
+#### Confirmed cause 1 — their ± is scorer variance only
 
-We report the gap rather than tune it away: `q` and the scorer were fitted on valid, test was read
-once by the runner at the end, and these are the numbers that came out.
+In their `mlp.py`, `for run in range(args.runs)` resets only the predictor; `x = torch.load(
+'embedding.pt')` is loaded **once, outside the loop**. Their 10 "runs" therefore resample the MLP
+on a single fixed embedding. Our 5 seeds retrain stage 1 as well.
+
+Replicating their protocol (one fixed embedding, 3 scorer restarts, epoch chosen on valid):
+
+| embedding | test, mean over restarts | scorer-only sd |
+|---|---|---|
+| seed 0 | 0.1505 | ± 0.0045 |
+| seed 1 | 0.1876 | ± 0.0085 |
+| seed 2 | 0.1697 | ± 0.0205 |
+| seed 3 | 0.1982 | ± 0.0123 |
+| seed 4 | 0.1703 | ± 0.0121 |
+
+Scorer-only sd averages ± 0.012, the same order as their ± 0.0209 — so their error bar really does
+measure scorer restarts, not the method. But note that **no embedding of ours reaches 0.2326 even
+under their protocol**, so "they drew a lucky embedding" does not finish the job either.
+
+#### Confirmed cause 2 — on this split, valid does not predict test
+
+This is the important one, and it is why the remaining gap is not closable by tuning.
+
+| seed | valid | test |
+|---|---|---|
+| 0 | 0.3366 | 0.1853 |
+| 1 | 0.3209 | 0.1989 |
+| 2 | 0.3128 | 0.1689 |
+| 3 | **0.2387** (lowest) | **0.2497** (highest) |
+| 4 | 0.2399 | 0.1419 |
+
+The seed with the worst valid has the best test. The protein-target split makes valid and test
+*different distributions*, so model selection on valid — which both we and OGB do — is close to a
+lottery with respect to test.
+
+The sharpest demonstration: raw-embedding cosine valid Hits@20 shows OGB's 100 stage-1 epochs is
+undertrained at `q = 4` (0.1140 at 100, peaking at 0.1831 at 300). Retraining all 5 seeds with 300
+epochs **raised valid from 0.2898 to 0.3206 and lowered test from 0.1889 to 0.1575 ± 0.0141.** A
+genuine 61% improvement in embedding quality made the headline metric worse.
+
+We therefore do **not** tune `embedding_epochs` on valid and keep OGB's 100. Full disclosure: we
+ran both before deciding, so that choice is not blind to the test numbers; we report both so the
+reader can judge.
+
+#### A wrong turn worth recording
+
+We first ruled stage 1 out because its skip-gram loss is flat from about epoch 20. That reasoning
+was wrong. The loss is flat at *every* setting (1.1477 → 1.1474 over 600 epochs) because on a graph
+with average degree ~500 a uniformly drawn negative is a real edge about one time in eight, which
+puts a high floor under the loss and makes it insensitive to embedding quality. Embedding quality
+kept improving for 200 more epochs with no visible movement in the loss. **Do not use the stage-1
+loss to decide that stage 1 is done.**
+
+#### Things we tried that did not help
+
+Measured on valid, seed 0, `official`:
+
+| change | valid Hits@20 |
+|---|---|
+| baseline (uniform negatives, 1:1) | 0.3220 |
+| stage-2 negative ratio 1:3 | 0.3124 |
+| stage-1 `num_negative_samples` 5 (word2vec convention) | 0.0589 cosine vs 0.1831 |
+| degree-proportional ("hard") negatives | **0.0718** |
+
+The degree result is instructive: the official valid/test negatives are uniform random pairs
+(mean √(d_u·d_v) ≈ 350) while positives are high-degree (≈ 800), so Hits@20 actively *rewards*
+using degree. Training it away with degree-matched negatives destroys the score.
+
+#### What we think is left
+
+Our per-seed test spans 0.1419–0.2497, which brackets 0.2326, and our 5-seed mean has a standard
+error of 0.0179 — so the published value sits about 2.4 standard errors above our mean. Combined
+with the single-embedding protocol, the most plausible residual explanation is **library drift**:
+the leaderboard entry dates from 2020–21 against PyG 1.5/1.6, whose `Node2Vec` walk sampler and
+skip-gram have since been rewritten (`pyg-lib` did not exist then, and today PyG 2.8 refuses to run
+`Node2Vec` without it). We could not test that directly, because installing a 2020-era PyG against
+torch 2.14 on aarch64/CUDA 13 is not feasible on this machine.
+
+We report the gap rather than tune it away. `q` and the scorer were fitted on valid; the runner
+reads test once at the end.
 
 ## A trap this method hit, worth knowing about
 
