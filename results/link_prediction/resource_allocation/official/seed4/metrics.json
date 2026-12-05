@@ -1,0 +1,30 @@
+{
+  "method": "resource_allocation",
+  "family": "link_prediction",
+  "deep_dive": false,
+  "scenario": "official",
+  "seed": 4,
+  "hits": {
+    "train": {
+      "10": 0.051779547378435674,
+      "20": 0.07807384878154755,
+      "50": 0.16569904636337077
+    },
+    "valid": {
+      "10": 0.04834855306429743,
+      "20": 0.07245540831079715,
+      "50": 0.15402018143817092
+    },
+    "test": {
+      "10": 0.03295402617444134,
+      "20": 0.06226730292383642,
+      "50": 0.19137906494168058
+    }
+  },
+  "train_seconds": 3.417,
+  "inference_seconds": 0.01,
+  "num_params": 0,
+  "hardware": "cpu (AMD64)",
+  "config": {},
+  "git_commit": "3d222f6"
+}

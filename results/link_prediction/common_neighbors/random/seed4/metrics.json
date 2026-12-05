@@ -1,0 +1,30 @@
+{
+  "method": "common_neighbors",
+  "family": "link_prediction",
+  "deep_dive": false,
+  "scenario": "random",
+  "seed": 4,
+  "hits": {
+    "train": {
+      "10": 0.12081145262905557,
+      "20": 0.1647701308722067,
+      "50": 0.21132078298586401
+    },
+    "valid": {
+      "10": 0.12076650510528958,
+      "20": 0.16451542823753268,
+      "50": 0.2111409928908
+    },
+    "test": {
+      "10": 0.1210511727558076,
+      "20": 0.1564848039913401,
+      "50": 0.2425443294953142
+    }
+  },
+  "train_seconds": 4.038,
+  "inference_seconds": 0.012,
+  "num_params": 0,
+  "hardware": "cpu (AMD64)",
+  "config": {},
+  "git_commit": "3d222f6"
+}
