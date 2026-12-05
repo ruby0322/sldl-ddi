@@ -1,6 +1,6 @@
 # Local Path Index
 
-Counts length-2 and length-3 walks; initial alpha fixed at 0.001 before test evaluation.
+Counts length-2 and length-3 walks; alpha=1e-6 was selected using the official validation set and is fixed across all scenarios.
 
 Uses the shared training graph only. CPU dense matrix computation; zero trainable parameters.
 Validation and test scores are evaluated by the shared runner.
