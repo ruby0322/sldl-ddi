@@ -13,3 +13,15 @@ python -m common.cli --method methods.link_prediction.local_path.model:LocalPath
 ```
 
 Repeat the CLI command for `edges0.5` and `random`. The results and interpretation will be added after formal experiments.
+
+## Hyperparameter Selection
+
+The alpha parameter was selected using the official
+validation set.
+
+Selected alpha: 1e-6
+
+The same alpha is used across official, edges0.5,
+and random scenarios.
+
+No scenario-specific tuning is performed.
