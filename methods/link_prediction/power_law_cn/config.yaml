@@ -1,0 +1,4 @@
+# Fixed hyperparameter selected using official validation.
+# Do not tune separately for each scenario.
+
+beta: 0.2
