@@ -47,11 +47,11 @@ scenarios. No scenario-specific tuning is performed.
 ## Run
 
 python -m common.cli --method \
-    scratch_link_prediction.methods.link_prediction.power_law_cn.model:PowerLawCNPredictor \
-    --config scratch_link_prediction/methods/link_prediction/power_law_cn/config.yaml \
+    methods.link_prediction.power_law_cn.model:PowerLawCNPredictor \
+    --config methods/link_prediction/power_law_cn/config.yaml \
     --scenario official --seeds 0-4
 
 ## Tests
 
 python -m pytest \
-    scratch_link_prediction/methods/link_prediction/power_law_cn -v
+    methods/link_prediction/power_law_cn -v

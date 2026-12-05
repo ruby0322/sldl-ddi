@@ -2,13 +2,13 @@
 import pytest
 import torch
 
-from scratch_link_prediction.methods.link_prediction.power_law_cn.model import (
+from methods.link_prediction.power_law_cn.model import (
     PowerLawCNPredictor,
 )
-from scratch_link_prediction.methods.link_prediction.common_neighbors.model import (
+from methods.link_prediction.common_neighbors.model import (
     CommonNeighborsPredictor,
 )
-from scratch_link_prediction.methods.link_prediction.resource_allocation.model import (
+from methods.link_prediction.resource_allocation.model import (
     ResourceAllocationPredictor,
 )
 
