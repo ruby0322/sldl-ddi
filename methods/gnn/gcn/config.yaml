@@ -1,0 +1,14 @@
+# GCN on ogbl-ddi. Same settings as GraphSAGE, as in the OGB ddi example (Hu et al., 2020),
+# so the two methods differ only in the convolution. Tune only on valid Hits@20.
+# Every key is required (see CONFIG_KEYS in methods/gnn/base.py).
+hidden_channels: 256    # embedding size = GNN width = predictor width
+num_layers: 2           # GCNConv layers
+predictor_layers: 2     # Linear layers in the pair MLP; the last one outputs the logit
+dropout: 0.5
+lr: 0.005
+batch_size: 65536       # positive training edges per step, plus as many sampled negatives
+epochs: 200
+patience: 50            # stop after this many epochs without a better valid Hits@20; 0 = never stop early
+grad_clip: 1.0          # max gradient norm, per part (embedding / GNN / predictor), as in OGB
+sparse_adjacency: true  # sparse CSR adjacency (faster on CPU, less memory); false = plain edge_index
+device: auto            # auto = cuda if available, else cpu (MPS is slower than CPU for this model)
