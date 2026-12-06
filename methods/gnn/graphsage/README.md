@@ -26,6 +26,23 @@ python -m common.cli --method methods.gnn.graphsage.model:GraphSAGEPredictor \
 
 Repeat with `--scenario edges0.5` and `--scenario random`.
 
+## Walkthrough
+
+[`walkthrough.ipynb`](walkthrough.ipynb) explains the method for the talk and the demo. It covers:
+- Hits@20 on a toy example.
+- One GraphSAGE layer computed by hand and checked against `SAGEConv`, next to a GCN layer.
+- The whole model on one screen, with the same parameter count as `base.py`.
+- Why negatives must be filtered, with five epochs of live training.
+- The results of the 30 formal runs, read from `results/gnn/`.
+
+It runs top to bottom in under a minute on a laptop CPU and does not retrain the full model. It needs
+the dataset and Jupyter. Its last section also reads the git-ignored score files of official seed 0,
+and skips its figure when they are missing.
+
+```bash
+jupyter notebook methods/gnn/graphsage/walkthrough.ipynb
+```
+
 ## Runtime
 
 Measured on the formal runs (5 seeds per scenario, one run at a time, peak memory about 2 GB):
@@ -91,7 +108,7 @@ Reference values from the OGB paper (Table 11) are in **percent**: official spli
   used 4 threads); this was not isolated further. On CUDA, PyG's scatter kernels are also
   non-deterministic. This is why the result is the 5-seed mean ± std, never a single seed.
 - `checkpoint.pt` (git-ignored) holds the model weights and the final node representations
-  (`node_repr`, 4267 × 256), for plots in the walkthrough.
+  (`node_repr`, 4267 × 256).
 
 ## References
 
