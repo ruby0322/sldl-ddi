@@ -10,7 +10,8 @@ character rather than per run).
     python docs/md2pdf.py docs/handover-node2vec.md docs/handover-node2vec.pdf
 
 Supported Markdown: '#'/'##'/'###' headings, paragraphs, '-' and 'N.' lists,
-pipe tables, fenced code blocks, '![alt](path)' images, '---' rules, and the
+pipe tables, fenced code blocks, '> ' quotes, '![alt](path)' images, '---'
+rules, and the
 inline spans '**bold**' and '`code`'. Everything before the first '---' becomes
 the cover page. Anything fancier renders as plain text rather than vanishing.
 """
@@ -280,7 +281,7 @@ class Block:
     marker: str = ""
 
 
-_BREAK = re.compile(r"\s*([-*]|\d+\.)\s|#|\||```|!\[|-{3,}$")
+_BREAK = re.compile(r"\s*([-*]|\d+\.)\s|#|\||```|!\[|>|-{3,}$")
 
 
 def parse(md: str) -> list[Block]:
@@ -324,6 +325,13 @@ def parse(md: str) -> list[Block]:
                 i += 1
             if rows:
                 blocks.append(Block("table", rows=rows))
+            continue
+        if line.lstrip().startswith(">"):
+            buf = []
+            while i < n and lines[i].lstrip().startswith(">"):
+                buf.append(lines[i].lstrip()[1:].strip())
+                i += 1
+            blocks.append(Block("quote", " ".join(buf).strip()))
             continue
         m = re.match(r"(\s*)([-*]|\d+\.)\s+(.*)", line)
         if m:
@@ -507,6 +515,21 @@ class Doc:
             self.y -= S_CODE * 1.52
         self.y = top - h - 10
 
+    def quote(self, b):
+        """An aside: indented, with a rule down its left edge."""
+        indent = 20.0
+        lines = wrap(parse_inline(b.text), S_BODY, BODY_W - indent - 10)
+        h = len(lines) * S_BODY * LEAD
+        self.need(h + 14)
+        self.y -= 6
+        top = self.y
+        for ln in lines:
+            self.y -= S_BODY * LEAD
+            self.text_at(MARGIN_L + indent, self.y, ln, S_BODY, color=INK)
+        self.rect(MARGIN_L + 6, self.y + S_BODY * 0.22, 2.0,
+                  top - self.y - S_BODY * 0.1, ACCENT, z=1.5)
+        self.y -= 9
+
     def caption(self, b):
         self.para(parse_inline(b.text), S_CAPTION, indent=12, color=MUTED, lead=1.56)
         self.y -= 7
@@ -590,6 +613,7 @@ class Doc:
 DISPATCH = {
     "h1": "h1", "h2": "h2", "h3": "h3", "h4": "h3",
     "li": "li", "code": "code", "table": "table", "caption": "caption",
+    "quote": "quote",
     "rule": "rule",
 }
 

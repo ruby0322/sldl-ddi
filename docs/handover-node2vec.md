@@ -12,19 +12,98 @@ NTU SLDL (IM5056, Fall 2026) 期末專題，第十組，主題「Graph and relat
 
 這是 `methods/node_embedding/node2vec/` 的交接說明。目的只有一個：**讓你不用重跑一遍我踩過的坑**。
 
-分成三種內容，請分開看：
+分成四種內容，請分開看：
 
-- **可以直接拿去用的**：環境裝法、重跑指令、現有數字（第 1、2 節）
-- **已經查清楚的結論**：為什麼我們的數字跟論文不一樣（第 3 節）
-- **你一定會踩到的地雷**：三個不會報錯、只會讓數字悄悄變錯的陷阱（第 4 節）
+- **背景**：這題有哪些做法、它們彼此差在哪（第 1 節）—— 已經熟的人直接跳過
+- **可以直接拿去用的**：環境裝法、重跑指令、現有數字（第 2、3 節）
+- **已經查清楚的結論**：為什麼我們的數字跟論文不一樣（第 4 節）
+- **你一定會踩到的地雷**：三個不會報錯、只會讓數字悄悄變錯的陷阱（第 5 節）
 
-第 6 節是還沒做完的事，也就是真正交接給你的部分。
+第 7 節是還沒做完的事，也就是真正交接給你的部分。
 
 **單位約定（很重要）**：這份文件裡所有 Hits@20 都是**小數**，跟 `metrics.json` 一致。OGB 論文用**百分比**。我們的 0.1889 = 18.89%，論文的 23.26% = 0.2326。簡報上務必註明用哪一種。
 
 ---
 
-## 1. 五分鐘上手
+## 1. 方法論簡介：這題有哪些做法
+
+這一節是給沒碰過 graph learning 的人補背景用的，假設你有一般的 ML 基礎（知道 skip-gram、矩陣分解、overfitting 是什麼），只補圖上特有的部分。已經熟的人可以直接跳到第 2 節。
+
+### 任務在這裡的具體意思
+
+Link prediction：給定一張觀察到的圖，對**還沒觀察到的節點對**打分，分數高代表「這條邊應該存在，只是還沒被發現」。在 `ogbl-ddi` 上就是：已知某些藥物兩兩之間有交互作用，預測還有哪些藥對會有。
+
+有三個約束決定了哪些方法能用，值得先記住：
+
+- **沒有 node feature。** 4,267 個藥，OGB 不提供任何分子結構、靶點或文字描述。**所有資訊都在拓樸裡**，所以任何「把 feature 丟進模型」的做法在這題上都要先自己生一組表示出來。
+- **Transductive。** 節點集合固定，切分切的是**邊**不是節點。train / valid / test 看到的是同一批 4,267 個藥。
+- **圖很稠密。** 1,334,889 條邊、平均 degree 約 500，約佔所有可能 pair 的 12%。這個密度在真實圖裡算高得不尋常，而且它會反過來影響方法好壞（第 3 節三個觀察、第 5 節地雷二都跟它有關）。
+
+### 評估協定：為什麼是 Hits@20 而不是 AUC
+
+每一條 test 正邊，跟一組**固定的**約 10 萬條負邊一起排名；正邊的分數要**嚴格大於**第 20 名負邊的分數才算命中。Hits@20 就是命中的比例。
+
+為什麼不用 AUC 或 average precision：在這麼稠密的圖上，隨機抽的負 pair 太容易被排到後面，AUC 會擠在 0.9 以上，不同方法之間分不出高下。Hits@K 只看排名最前面那一小段，對應的也是實際用途 —— 你給藥師的是 20 個候選，不是一條完整的排序。
+
+這也是為什麼本報告所有數字看起來都「很低」：0.19 的 Hits@20 不是模型爛，是這個指標本來就嚴格。
+
+### 切分方式才是這題的難點
+
+OGB 的 `official` 切分**不是隨機切的**：它按蛋白質靶點把藥物分組，讓 test 邊盡量連到 train 裡沒出現過的靶點群。這是刻意製造的**分布偏移**，目的是模擬「拿一批新藥來預測」而不是「填補已知藥物之間的空格」。
+
+這個設計是本報告第 4 節存在的原因，也是整個專題最值得講的一點。我們自己的數字就是內部證據：同一個方法、同一組超參數，在 `random`（隨機重切）上拿 0.3612，在 `official` 上只有 0.1889。**差距來自切分，不是來自方法。**
+
+### 四個家族
+
+這個專題的分工就是照家族切的。四類方法的核心想法：
+
+**(a) 啟發式相似度（`link_prediction` 家族）** —— 不訓練，直接用公式從 `(u, v)` 的共同鄰居算分數。Common Neighbors 數共同鄰居個數；Adamic-Adar 給稀有鄰居較高權重（每個共同鄰居貢獻 `1/log d`，直覺是「兩個人都認識一個交遊廣闊的人」沒什麼資訊量，「都認識一個很少社交的人」才說明關係近）。優點是零訓練成本、完全可解釋，而且在稠密圖上強得出乎意料。缺點是視野只有 2-hop、沒有任何參數可學。
+
+**(b) 矩陣分解（`other` 家族的比較基準）** —— 把鄰接矩陣 `A` 近似成 `Z Zᵀ`，每個節點學一個向量，用 BCE 或 ranking loss 訓練。本質上就是 collaborative filtering 搬到圖上。OGB 的數字是 13.68%。
+
+**(c) 隨機遊走 node embedding（`node_embedding` 家族，也就是本報告）** —— 在圖上跑 random walk，把 walk 當句子、節點當詞，套 word2vec 的 skip-gram 學 embedding。DeepWalk 是不加偏的版本，node2vec 多了 `p` / `q` 兩個參數控制 walk 要留在原地附近（BFS-like）還是往外跑（DFS-like）。OGB 的數字是 23.26%。
+
+> 值得知道的連結：Qiu et al. (WSDM 2018) 證明了 DeepWalk、node2vec、LINE 這些方法**其實都在隱式地分解一個矩陣** —— 大致上是「隨機遊走轉移矩陣前 T 階冪次的平均」取對數。所以 (b) 和 (c) 不是兩種哲學，而是同一件事的兩種寫法：(c) 分解的是高階鄰近關係，(b) 分解的是一階鄰接矩陣。random walk 的作用是**不用把那個稠密的高階矩陣真的算出來**。
+
+**(d) 圖神經網路（`gnn` 家族）** —— message passing：每個節點的表示由它鄰居的表示聚合而來，層數決定看幾跳。GCN 用固定的正規化鄰接矩陣加權平均，GraphSAGE 改成取樣一部分鄰居再聚合（原本是為了讓大圖跑得動，也讓它可以推廣到沒見過的節點）。OGB 的數字是 GCN 37.07%、GraphSAGE 53.90%。
+
+> 這題有個容易誤會的細節：`ogbl-ddi` 沒有 node feature，所以 GNN 的輸入層還是得放一張**可學的 embedding table**。嚴格說它也是 transductive 的。差別在那張表之後還有 message passing。
+
+### 一張對照表
+
+| 家族 | 節點表示怎麼來 | 訓練 | OGB test Hits@20 |
+|---|---|---|---|
+| (a) 啟發式相似度 | 不存表示，直接算 pair 分數 | 不用 | 見該家族負責人 |
+| (b) 矩陣分解 | 查表（每個節點一個自由向量） | 是 | 13.68% |
+| (c) random walk embedding | 查表（由 walk 的共現統計訓練出來） | 兩階段 | 23.26% |
+| (d) GNN | **從鄰域算出來的函數** | 端到端 | GCN 37.07% / GraphSAGE 53.90% |
+
+百分比，取自 OGB 論文 Table 11。本報告其他地方用小數（0.2326），換算請除以 100。啟發式那一列我沒有去核對，所以不在這裡寫數字 —— 交接文件裡不該出現沒驗證過的東西。
+
+### 這個排序在說什麼
+
+把表格最右邊兩欄放在一起看，會發現**一條主軸**：節點的表示究竟是「查表查出來的」還是「從鄰域算出來的函數」。
+
+(a)(b)(c) 都是查表 —— 每個節點的向量是它自己的自由參數，訓練完就固定了。這種模型能記住訓練圖的結構，但對一個「鄰域長得跟訓練時不一樣」的節點，它沒有任何機制可以反應，因為它根本不讀鄰域，只讀自己的 ID。
+
+(d) 不一樣：GraphSAGE 的輸出是鄰域的函數。鄰域變了，輸出就跟著變。
+
+在隨機切分上這個差別不大 —— 反正 test 邊周圍的結構跟 train 很像。**在 `official` 這種刻意製造分布偏移的切分上，這個差別就是全部。** 這解釋了為什麼 23.26% 跟 53.90% 之間差了一倍以上，也解釋了我們自己 `random` 0.3612 對 `official` 0.1889 的落差。
+
+所以這個專題真正在比較的不是「誰分數高」，而是**哪一種歸納偏置（inductive bias）在分布偏移下活得下來**。
+
+### node2vec 在光譜上的位置
+
+它卡在中間，而且卡得很有代表性：
+
+- 比 (a) 啟發式多了**可學的全域結構** —— random walk 的視野遠不只 2-hop，而且 embedding 是從整張圖的共現統計學出來的。
+- 比 (d) GNN 少了**message passing** —— 它是查表，所以吃盡分布偏移的虧。
+
+它也是個很好的教學起點，因為它把「表示學習」和「下游預測」切得乾乾淨淨：stage 1 完全不看 label，stage 2 才訓練分類器。這個兩階段結構讓你可以單獨量「embedding 有多好」，這在第 4 節診斷差距的時候就派上了用場。
+
+---
+
+## 2. 五分鐘上手
 
 ### 先讀 `AGENTS.md`
 
@@ -81,7 +160,7 @@ python -m common.cli --method methods.node_embedding.deepwalk.model:DeepWalkPred
 
 ---
 
-## 2. 方法長什麼樣、現在的數字
+## 3. 方法長什麼樣、現在的數字
 
 ### 兩個階段
 
@@ -131,7 +210,7 @@ stage 2 這幾個改動在同一組 embedding 上把 valid 從 0.2172（OGB 預�
 
 ---
 
-## 3. 跟論文 23.26 的差距：結論
+## 4. 跟論文 23.26 的差距：結論
 
 **先講結論：我們沒有復現到 0.2326，而且我們認為用這條 code path、以 5 seeds 平均的形式，它是達不到的。** 下面是完整的證據鏈，包含我們判斷錯誤的部分。
 
@@ -216,7 +295,7 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 
 ---
 
-## 4. 三個一定要知道的地雷
+## 5. 三個一定要知道的地雷
 
 這三個的共同點是：**它們都不會報錯，只會讓你的數字悄悄變成錯的。**
 
@@ -246,17 +325,17 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 
 ### 地雷二：stage-1 的 loss 不能當收斂判據
 
-見第 3 節。重點重述一次：loss 的下限被「均勻 negative 裡有 1/8 是真邊」墊住了，所以它對 embedding 品質幾乎不敏感。要判斷 stage 1 好不好，用 **raw embedding 的 cosine Hits@20**（不經 scorer），不要看 loss。
+見第 4 節。重點重述一次：loss 的下限被「均勻 negative 裡有 1/8 是真邊」墊住了，所以它對 embedding 品質幾乎不敏感。要判斷 stage 1 好不好，用 **raw embedding 的 cosine Hits@20**（不經 scorer），不要看 loss。
 
 ### 地雷三：不要用 valid 調 `embedding_epochs`
 
-見第 3 節確定原因二。在 `official` 這個 protein-target 切分上，valid 變好跟 test 變好**不是同一件事**，而且可以剛好反向。我們有一組直接的證據：valid +0.031、test −0.031。
+見第 4 節確定原因二。在 `official` 這個 protein-target 切分上，valid 變好跟 test 變好**不是同一件事**，而且可以剛好反向。我們有一組直接的證據：valid +0.031、test −0.031。
 
 這不代表「不要用 valid」—— AGENTS.md 第 3 條要求用 valid 做 model selection，那是對的做法，也是唯一誠實的做法。這代表的是：**當 valid 上的改善只有一兩個百分點時，不要宣稱那是方法變好了。**
 
 ---
 
-## 5. 檔案地圖
+## 6. 檔案地圖
 
 | 檔案 | 是什麼 |
 |---|---|
@@ -266,17 +345,17 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 | `walkthrough.ipynb` | 載資料 → 在 6-node 圖上看 walk → 訓練 → scoring → Hits@20（約一分鐘跑完） |
 | `method_card.md` | 給簡報負責人的一頁：直覺、目標函數、`p`/`q` 實例、圖 |
 | `method_card_figure.png` | 上面那張圖 |
-| `README.md` | 完整的方法文件（本報告第 1–5 節的英文來源） |
+| `README.md` | 完整的方法文件（本報告第 2–6 節的英文來源） |
 | `../deepwalk/` | `p = q = 1` 的 subclass，讓 DeepWalk 結果落在自己的目錄 |
 | `results/node_embedding/{node2vec,deepwalk}/` | 每個 scenario、每顆 seed 的 `metrics.json` + `train_log.csv` |
 
-**關於 `walkthrough.ipynb` 的一個提醒**：notebook 裡印出來的數字（valid 約 0.0151）非常小，那是**故意的** —— 它跑的是一分鐘版設定（10 + 30 epoch，而非 100 + 500）。真正的數字在 `README.md` 和本報告第 2 節。notebook 的 markdown cell 13 有寫這件事，別以為是壞了。
+**關於 `walkthrough.ipynb` 的一個提醒**：notebook 裡印出來的數字（valid 約 0.0151）非常小，那是**故意的** —— 它跑的是一分鐘版設定（10 + 30 epoch，而非 100 + 500）。真正的數字在 `README.md` 和本報告第 3 節。notebook 的 markdown cell 13 有寫這件事，別以為是壞了。
 
 `tests/test_node2vec.py` 覆蓋 interface contract（shape、對稱性、log 欄位、沒有 test leakage、early stopping、negative sampling），跑在 8-node 的 toy split 上 —— 用普通 `pytest` 就能跑，不需要下載資料。
 
 ---
 
-## 6. 還沒做完的事（這是真正交接給你的部分）
+## 7. 還沒做完的事（這是真正交接給你的部分）
 
 ### 一定要處理的
 
@@ -292,7 +371,7 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 
 5. **`q < 1`（DFS-like）完全沒測過**，因為地雷一。要測就得自己寫 second-order walk sampler。考慮到 `ogbl-ddi` 平均 degree 約 500、而 `q = 4` 這個「更局部」的方向明顯有效，我**預期 `q < 1` 會更差** —— 但這是沒驗證的猜測，而且驗證它本身就是一個乾淨的小實驗。
 
-6. **Stage 1 和 stage 2 的 seed 沒有拆開。** 現在一顆 seed 同時決定 embedding 和 scorer。拆開之後就能把變異來源分乾淨：embedding 的變異有多少、scorer 的變異有多少。第 3 節的 scorer-only 表格已經是手工做了一部分，但不是跑在 CLI 裡。
+6. **Stage 1 和 stage 2 的 seed 沒有拆開。** 現在一顆 seed 同時決定 embedding 和 scorer。拆開之後就能把變異來源分乾淨：embedding 的變異有多少、scorer 的變異有多少。第 4 節的 scorer-only 表格已經是手工做了一部分，但不是跑在 CLI 裡。
 
 7. **`official` 的分布偏移值得一張圖。** 「test 的藥按 protein target 跟 train 分開」這件事目前是用文字和數字講的。如果有人畫得出 train / valid / test 三組在 degree 或 embedding 空間上的分布差異，那會是整個簡報最有說服力的一張圖。
 
@@ -302,12 +381,19 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 
 ---
 
-## 7. 引用
+## 8. 引用
 
 - Grover, A. & Leskovec, J. **node2vec: Scalable Feature Learning for Networks.** KDD 2016. doi.org/10.1145/2939672.2939754 —— 方法本體，以及 `p`/`q` biased walk。
 - Perozzi, B., Al-Rfou, R. & Skiena, S. **DeepWalk: Online Learning of Social Representations.** KDD 2014. doi.org/10.1145/2623330.2623732 —— `p = q = 1` 的特例。
 - Mikolov, T. et al. **Distributed Representations of Words and Phrases and their Compositionality.** NeurIPS 2013. —— skip-gram with negative sampling。
 - Hu, W. et al. **Open Graph Benchmark: Datasets for Machine Learning on Graphs.** NeurIPS 2020. arxiv.org/abs/2005.00687 —— `ogbl-ddi`、Hits@20 protocol、baseline 數字（Table 11，百分比）。參考超參數來自 github.com/snap-stanford/ogb 的 `examples/linkproppred/ddi/node2vec.py` 和 `mlp.py`。
+
+### 第 1 節提到的其他家族
+
+- Kipf, T. & Welling, M. **Semi-Supervised Classification with Graph Convolutional Networks.** ICLR 2017. arxiv.org/abs/1609.02907 —— GCN。
+- Hamilton, W., Ying, R. & Leskovec, J. **Inductive Representation Learning on Large Graphs.** NeurIPS 2017. arxiv.org/abs/1706.02216 —— GraphSAGE，以及 inductive 這個詞在圖上的意思。
+- Adamic, L. & Adar, E. **Friends and Neighbors on the Web.** Social Networks 2003. —— Adamic-Adar 的 `1/log d` 權重。
+- Qiu, J. et al. **Network Embedding as Matrix Factorization: Unifying DeepWalk, LINE, PTE, and node2vec.** WSDM 2018. arxiv.org/abs/1710.02971 —— 第 1 節那段「random walk 其實在隱式分解矩陣」的出處。
 
 ---
 
