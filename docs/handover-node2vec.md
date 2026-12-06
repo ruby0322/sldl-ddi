@@ -187,6 +187,8 @@ python -m common.cli --method methods.node_embedding.deepwalk.model:DeepWalkPred
 
 遠低於專題規定的單次 30 分鐘上限。
 
+**這台機器上有一個偶發的 CUDA 故障，不是方法的 bug。** stage 1 偶爾會在第一個 `loss.backward()` 就死，訊息是 `RuntimeError: merge_sort: failed to synchronize: cudaErrorInvalidAddressSpace`，出在 `SparseAdam` 的 sparse gradient 那條路徑。我們遇過同一顆 seed 連續失敗兩次、第三次正常跑完；中間測過 dense `torch.sort` 和最小的 `nn.Embedding(sparse=True)` backward 都沒問題，所以不是 GPU 進了壞狀態。**遇到就重跑那顆 seed**，別去 debug 自己的程式 —— 這台機器上同一顆 seed 可重現到小數第六位，重跑拿到的是同一組數字，不是另一次抽樣。
+
 **注意成本的形狀：stage 1 佔絕大部分，而且它是 CPU-bound，不是 GPU-bound。** PyG 把 CSR 圖留在 host memory、在 DataLoader 裡抽 walk，所以 `num_workers` 比 GPU 重要。GB10 是 unified memory，`nvidia-smi` 看不到 VRAM 數字，不過這個方法離 memory-bound 還很遠。
 
 ---
@@ -291,7 +293,7 @@ scorer-only sd 平均 ± 0.012，跟他們的 ± 0.0209 同一個數量級 —�
 
 **valid 最差的那顆 seed，test 最好。** protein-target 切分讓 valid 和 test 成為**不同的分布**，所以在 valid 上做 model selection —— 我們和 OGB 都這麼做 —— 對 test 而言接近抽獎。
 
-最鋒利的證明：用 raw embedding 的 cosine 算 valid Hits@20（不經 scorer），顯示 OGB 的 100 個 stage-1 epoch 在 `q = 4` 下**訓練不足**（100 epoch 是 0.1140，300 epoch 達峰 0.1831）。把 5 顆 seed 全部重訓到 300 epoch 後：**valid 從 0.2898 升到 0.3206，test 從 0.1889 掉到 0.1575 ± 0.0141。** embedding 品質實打實進步 61%，卻讓頭條指標變差。
+最鋒利的證明：用 raw embedding 的 cosine 算 valid Hits@20（不經 scorer），顯示 OGB 的 100 個 stage-1 epoch 在 `q = 4` 下**訓練不足**（100 epoch 是 0.1140，300 epoch 達峰 0.1831）。把 5 顆 seed 全部重訓到 300 epoch 後：**valid 從 0.2898 升到 0.3206，test 從 0.1889 掉到 0.1575 ± 0.0141。** embedding 品質實打實進步 61%，卻讓頭條指標變差。這 5 顆 seed 現在 commit 在 `results/node_embedding/node2vec_ep300/official/`，用第 3 節的指令就能重跑 —— 這個說法是可以查證的，不用相信我。
 
 所以我們**不**用 valid 去調 `embedding_epochs`，維持 OGB 的 100。完全揭露：我們是兩組都跑過才做這個決定，所以這個選擇並非對 test 數字無知；兩組都報出來，讓讀者自己判斷。
 
@@ -412,7 +414,7 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 這一頁的價值超出 node2vec 本身，建議留足時間：
 
 - 5 顆 seed 裡，**valid 最差的 seed 3（0.2387）test 最好（0.2497）**。
-- 把 stage 1 從 100 epoch 訓到 300 epoch：embedding 品質（raw cosine Hits@20）實打實進步 61%，**valid 從 0.2898 升到 0.3206，test 卻從 0.1889 掉到 0.1575**。
+- 把 stage 1 從 100 epoch 訓到 300 epoch：embedding 品質（raw cosine Hits@20）實打實進步 61%，**valid 從 0.2898 升到 0.3206，test 卻從 0.1889 掉到 0.1575**（這組結果 commit 在 `results/node_embedding/node2vec_ep300/`，被問到可以當場說它能重跑）。
 
 結論是：**當切分本身是刻意對抗性的，validation split 會繼承同一組偏誤，valid 變好就不再是模型變好的證據。** 而一個用 valid 選出來的 benchmark 數字，裡面就帶著那場抽獎。這不是說不要用 valid——AGENTS.md 第 3 條要求用 valid 做 model selection，那仍然是唯一誠實的做法——而是說，valid 上一兩個百分點的改善不要當成方法贏了。
 
@@ -440,12 +442,14 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 | `model.py` | `Node2VecPredictor`、`LinkMLP` scorer，以及 walk-backend 的防護檢查 |
 | `config.yaml` | node2vec 超參數（committed 的結果用的就是這份） |
 | `config_deepwalk.yaml` | `p = q = 1`，DeepWalk / OGB-baseline 的對照 |
+| `config_ep300.yaml` | stage 1 跑 300 epoch，跟 `config.yaml` 只差這一個值 |
 | `walkthrough.ipynb` | 載資料 → 在 6-node 圖上看 walk → 訓練 → scoring → Hits@20（約一分鐘跑完） |
 | `method_card.md` | 給簡報負責人的一頁：直覺、目標函數、`p`/`q` 實例、圖 |
 | `method_card_figure.png` | 上面那張圖 |
 | `README.md` | 完整的方法文件（本報告第 3–6 節的英文來源） |
 | `../deepwalk/` | `p = q = 1` 的 subclass，讓 DeepWalk 結果落在自己的目錄 |
-| `results/node_embedding/{node2vec,deepwalk}/` | 每個 scenario、每顆 seed 的 `metrics.json` + `train_log.csv` |
+| `../node2vec_ep300/` | 300-epoch 的 subclass，讓那組反例落在自己的目錄 |
+| `results/node_embedding/{node2vec,deepwalk,node2vec_ep300}/` | 每個 scenario、每顆 seed 的 `metrics.json` + `train_log.csv` |
 
 **關於 `walkthrough.ipynb` 的一個提醒**：notebook 裡印出來的數字（valid 約 0.0151）非常小，那是**故意的** —— 它跑的是一分鐘版設定（10 + 30 epoch，而非 100 + 500）。真正的數字在 `README.md` 和本報告第 4 節。notebook 的 markdown cell 13 有寫這件事，別以為是壞了。
 
@@ -457,7 +461,7 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 
 ### 一定要處理的
 
-1. **分支還沒 push，PR 還沒開。** `method/node2vec` 有 5 個 commit 停在本機（`e5d2d23` 是最新的）。ds05 上沒有任何 GitHub 認證（`gh auth status` 說沒登入，HTTPS push 問 username），所以推不上去。**接手的人需要在有認證的機器上 push，或在 ds05 上設好 credential。** 工作目錄是乾淨的，不會有未提交的東西掉掉。
+1. **分支已經 push，PR 還沒開。** `method/node2vec` 在 `origin/method/node2vec` 上。ds05 原本沒有任何 GitHub 認證，現在 `gh` 已登入（帳號 `ruby0322`），並且跑過 `gh auth setup-git`，所以這台機器之後 push 不用再處理憑證。**還沒開 PR**：開 PR 的連結是 `https://github.com/ruby0322/sldl-ddi/pull/new/method/node2vec`。
 
 2. **`requirements.txt` 的缺口要給 common owner 處理。** 它少了 `pyg-lib`（PyG 2.8 的 `Node2Vec` 必需）和 `torch_cluster`（biased walk 必需）。這兩個都**不能寫成普通的 pin**，而且 `pyg-lib` 不在 PyPI 上。AGENTS.md 第 5 條禁止我們改 `common/`，而 `requirements.txt` 是全組共用的，所以我把安裝步驟寫在方法的 README 裡，沒有動那個檔案。**這件事應該開一個 issue 給 data/eval owner**，否則下一個裝環境的人會卡在同一個地方。
 
@@ -465,13 +469,11 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 
 ### 可以接的實驗方向
 
-4. **300-epoch 那組結果要不要進 `results/`。** 我把它存在 session 的 scratchpad，沒有 commit（committed 的結果是 100-epoch 那組）。它是「valid 變好、test 變差」最直接的證據，如果簡報要講那一頁，把它當對照組 commit 進去是合理的。要注意 AGENTS.md 第 7 條：不要靜默覆蓋，`--overwrite` 只用在你確定要取代自己的 run 時。
+4. **`q < 1`（DFS-like）完全沒測過**，因為地雷一。要測就得自己寫 second-order walk sampler。考慮到 `ogbl-ddi` 平均 degree 約 500、而 `q = 4` 這個「更局部」的方向明顯有效，我**預期 `q < 1` 會更差** —— 但這是沒驗證的猜測，而且驗證它本身就是一個乾淨的小實驗。
 
-5. **`q < 1`（DFS-like）完全沒測過**，因為地雷一。要測就得自己寫 second-order walk sampler。考慮到 `ogbl-ddi` 平均 degree 約 500、而 `q = 4` 這個「更局部」的方向明顯有效，我**預期 `q < 1` 會更差** —— 但這是沒驗證的猜測，而且驗證它本身就是一個乾淨的小實驗。
+5. **Stage 1 和 stage 2 的 seed 沒有拆開。** 現在一顆 seed 同時決定 embedding 和 scorer。拆開之後就能把變異來源分乾淨：embedding 的變異有多少、scorer 的變異有多少。第 5 節的 scorer-only 表格已經是手工做了一部分，但不是跑在 CLI 裡。
 
-6. **Stage 1 和 stage 2 的 seed 沒有拆開。** 現在一顆 seed 同時決定 embedding 和 scorer。拆開之後就能把變異來源分乾淨：embedding 的變異有多少、scorer 的變異有多少。第 5 節的 scorer-only 表格已經是手工做了一部分，但不是跑在 CLI 裡。
-
-7. **`official` 的分布偏移值得一張圖。** 「test 的藥按 protein target 跟 train 分開」這件事目前是用文字和數字講的。如果有人畫得出 train / valid / test 三組在 degree 或 embedding 空間上的分布差異，那會是整個簡報最有說服力的一張圖。
+6. **`official` 的分布偏移值得一張圖。** 「test 的藥按 protein target 跟 train 分開」這件事目前是用文字和數字講的。如果有人畫得出 train / valid / test 三組在 degree 或 embedding 空間上的分布差異，那會是整個簡報最有說服力的一張圖。
 
 ---
 

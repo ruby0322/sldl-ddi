@@ -28,6 +28,14 @@ python -m common.cli --method methods.node_embedding.deepwalk.model:DeepWalkPred
     --config methods/node_embedding/node2vec/config_deepwalk.yaml --scenario official --seeds 0-4
 ```
 
+`node2vec_ep300` is the same arrangement for the 300-epoch stage-1 run kept as a counter-example
+(see "Why we could not reproduce 23.26"); it is not a tuned configuration:
+
+```bash
+python -m common.cli --method methods.node_embedding.node2vec_ep300.model:Node2VecEp300Predictor \
+    --config methods/node_embedding/node2vec/config_ep300.yaml --scenario official --seeds 0-4
+```
+
 ## Environment — read this before installing
 
 `requirements.txt` is not enough for this method. PyG 2.8's `Node2Vec` routes random walks through
@@ -58,6 +66,14 @@ pip install torch_cluster --no-build-isolation
 | per seed | 300–540 s train (`official`), 0.06 s to score every valid and test pair |
 | all 20 runs | about 2.5 h wall clock (node2vec x 3 scenarios + DeepWalk x 1, 5 seeds each) |
 | parameters | 875,393 = 4,267 x 128 embeddings (546,176) + 329,217 in the MLP |
+
+**A flaky failure on this machine, not a bug in the method.** Stage-1 training occasionally dies in
+the first `loss.backward()` with `RuntimeError: merge_sort: failed to synchronize:
+cudaErrorInvalidAddressSpace`, inside the sparse-gradient path of `SparseAdam`. It hit one seed
+twice in a row and then ran normally on the next attempt; a dense `torch.sort` and a minimal
+`nn.Embedding(sparse=True)` backward both passed in between, so the GPU was not in a bad state.
+If you see it, rerun that seed — the results are seed-reproducible to six decimals here, so a
+rerun gives the same numbers rather than a different sample.
 
 Comfortably inside the project's 30-minute budget for a single run. The GB10 has unified memory, so
 `nvidia-smi` reports no VRAM figure; nothing here comes close to being memory-bound anyway.
@@ -118,6 +134,12 @@ All figures are **fractions**, mean ± sample sd (n − 1) over seeds 0–4, sco
 | `node2vec` (`q=4`) | `edges0.5` | 5 | 0.1658 ± 0.0208 | 0.1109 ± 0.0126 | **0.0881 ± 0.0228** | 8.81 ± 2.28 |
 | `node2vec` (`q=4`) | `random` | 5 | 0.4505 ± 0.0537 | 0.4051 ± 0.0442 | **0.3612 ± 0.0392** | 36.12 ± 3.92 |
 | `deepwalk` (`q=1`) | `official` | 5 | 0.3076 ± 0.0218 | 0.2533 ± 0.0141 | **0.1539 ± 0.0104** | 15.39 ± 1.04 |
+| `node2vec_ep300` † | `official` | 5 | 0.3894 ± 0.0449 | 0.3206 ± 0.0357 | **0.1575 ± 0.0141** | 15.75 ± 1.41 |
+
+† `node2vec_ep300` is a **counter-example, not a competing configuration**: the same method with
+stage 1 trained to 300 epochs instead of 100. It scores *higher on valid* and *lower on test* than
+`node2vec`, which is the evidence for the split's distribution shift discussed below. Do not read
+its row as a worse variant — read the valid and test columns together.
 
 Per-seed test Hits@20 on `official` — the spread is the point, not a footnote:
 
@@ -125,6 +147,7 @@ Per-seed test Hits@20 on `official` — the spread is the point, not a footnote:
 |---|---|---|---|---|---|
 | `node2vec` | 0.1853 | 0.1989 | 0.1689 | 0.2497 | 0.1419 |
 | `deepwalk` | 0.1497 | 0.1411 | 0.1647 | 0.1494 | 0.1645 |
+| `node2vec_ep300` | 0.1669 | 0.1526 | 0.1567 | 0.1372 | 0.1742 |
 
 **Three things worth reading off this table.**
 
@@ -212,7 +235,9 @@ lottery with respect to test.
 The sharpest demonstration: raw-embedding cosine valid Hits@20 shows OGB's 100 stage-1 epochs is
 undertrained at `q = 4` (0.1140 at 100, peaking at 0.1831 at 300). Retraining all 5 seeds with 300
 epochs **raised valid from 0.2898 to 0.3206 and lowered test from 0.1889 to 0.1575 ± 0.0141.** A
-genuine 61% improvement in embedding quality made the headline metric worse.
+genuine 61% improvement in embedding quality made the headline metric worse. Those 5 seeds are
+committed under `results/node_embedding/node2vec_ep300/official/` and rerun with the command in
+"Rerun it", so the claim can be checked rather than believed.
 
 We therefore do **not** tune `embedding_epochs` on valid and keep OGB's 100. Full disclosure: we
 ran both before deciding, so that choice is not blind to the test numbers; we report both so the
@@ -289,9 +314,11 @@ walk implementation — writing the second-order sampler by hand is the straight
 | `model.py` | `Node2VecPredictor`, the `LinkMLP` scorer, and the walk-backend guard |
 | `config.yaml` | node2vec hyperparameters (the committed results use this) |
 | `config_deepwalk.yaml` | `p = q = 1`, the DeepWalk / OGB-baseline comparison |
+| `config_ep300.yaml` | 300 stage-1 epochs; differs from `config.yaml` in that one value |
 | `walkthrough.ipynb` | load data → walks on a 6-node graph → train → score → Hits@20 (runs in ~1 min) |
 | `method_card.md` | one page for the slides owner: intuition, objective, worked `p`/`q` example, figure |
 | `../deepwalk/` | the `p = q = 1` subclass, so DeepWalk results get their own directory |
+| `../node2vec_ep300/` | the 300-epoch subclass, so the counter-example gets its own directory |
 
 `tests/test_node2vec.py` covers the interface contract (shapes, symmetry, log rows, no test leakage,
 early stopping, negative sampling) on the 8-node toy split — run it with plain `pytest`, no download.
