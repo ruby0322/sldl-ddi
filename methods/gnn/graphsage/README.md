@@ -43,6 +43,11 @@ and skips its figure when they are missing.
 jupyter notebook methods/gnn/graphsage/walkthrough.ipynb
 ```
 
+[`method_card.md`](method_card.md) is the method card for the slides owner, written in Traditional Chinese.
+It covers the intuition, formula, toy example, figure, results, pros and cons, and citations. Each
+section opens with a short takeaway for the slides, followed by an explanation for the speaker. Its figure,
+[`method_card.png`](method_card.png), is drawn by `python methods/gnn/graphsage/method_card_figure.py`.
+
 ## Runtime
 
 Measured on the formal runs (5 seeds per scenario, one run at a time, peak memory about 2 GB):
