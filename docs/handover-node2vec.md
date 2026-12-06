@@ -1,0 +1,318 @@
+# node2vec 交接報告
+
+## node_embedding 家族 deep dive — 給接手的同學
+
+NTU SLDL (IM5056, Fall 2026) 期末專題，第十組，主題「Graph and relational data mining」
+資料集 OGB `ogbl-ddi`，任務 link prediction，官方指標 test Hits@20
+分支 `method/node2vec`，最後一個 commit `e5d2d23`，2026-12-06
+
+---
+
+## 0. 這份文件是什麼
+
+這是 `methods/node_embedding/node2vec/` 的交接說明。目的只有一個：**讓你不用重跑一遍我踩過的坑**。
+
+分成三種內容，請分開看：
+
+- **可以直接拿去用的**：環境裝法、重跑指令、現有數字（第 1、2 節）
+- **已經查清楚的結論**：為什麼我們的數字跟論文不一樣（第 3 節）
+- **你一定會踩到的地雷**：三個不會報錯、只會讓數字悄悄變錯的陷阱（第 4 節）
+
+第 6 節是還沒做完的事，也就是真正交接給你的部分。
+
+**單位約定（很重要）**：這份文件裡所有 Hits@20 都是**小數**，跟 `metrics.json` 一致。OGB 論文用**百分比**。我們的 0.1889 = 18.89%，論文的 23.26% = 0.2326。簡報上務必註明用哪一種。
+
+---
+
+## 1. 五分鐘上手
+
+### 先讀 `AGENTS.md`
+
+那是全組的規則，衝突時它優先。最關鍵的三條：資料只能透過 `common.data.load_ddi()` 拿；指標只能用 `common.evaluate.evaluate()` 算；**不要改 `common/`**（它屬於 data/eval owner，要改就去開 issue）。還有一條容易忘：`fit()` 裡面永遠不准碰 `split["test"]`，test 由 runner 在最後讀一次。
+
+### 環境：`requirements.txt` 不夠
+
+這是第一個會卡住你的地方。PyG 2.8 的 `Node2Vec` 需要編譯過的 kernel，而那些 kernel **不在 PyPI 上**，所以沒辦法寫進 `requirements.txt`。
+
+```
+pip install torch --index-url https://download.pytorch.org/whl/cu130
+pip install -r requirements.txt
+pip install pyg-lib -f https://data.pyg.org/whl/torch-2.14.0+cu130.html
+pip install torch_cluster --no-build-isolation
+```
+
+- **`pyg-lib` 是必裝的，不是選配。** 沒有它 `Node2Vec.__init__` 直接丟 `ImportError: 'Node2Vec' requires 'pyg-lib>=0.6.0'`。URL 要對應你自己的 torch build（`torch-<version>+<cuda>`），aarch64 / x86_64 / Windows 都有 wheel。
+- **`torch_cluster` 是跑 biased walk（`q != 1`）才需要的。** `pyg-lib` 自帶的 walk kernel 只做 uniform，一旦 `p != 1` 或 `q != 1` 就會丟 `RuntimeError: Uniform sampling required for now`。它不一定有現成 wheel，可能要從 source build（在 ds05 上大約 4 分鐘）。裝 CPU-only 版本就夠了：PyG 本來就把圖放在 host memory，walk 是在 DataLoader 裡面抽的。
+- 只跑 DeepWalk（`p = q = 1`）的話，只需要 `pyg-lib`。
+
+### 新機器上的第一件事
+
+```
+pytest -m data
+```
+
+這會檢查你的機器切出來的 split 跟全組的 reference fingerprint 是否 byte-identical。如果 `test_split_fingerprint_matches_team_reference` 失敗，**先停下來**，把你的 torch 和 numpy 版本告訴 data/eval owner —— 否則你的 `edges0.5` / `random` 結果跟別人不能比。
+
+### 重跑
+
+```
+python -m common.cli --method methods.node_embedding.node2vec.model:Node2VecPredictor --config methods/node_embedding/node2vec/config.yaml --scenario official --seeds 0-4
+```
+
+再把 `--scenario` 換成 `edges0.5` 和 `random`。DeepWalk 走自己的 subclass，結果才會落在不同資料夾：
+
+```
+python -m common.cli --method methods.node_embedding.deepwalk.model:DeepWalkPredictor --config methods/node_embedding/node2vec/config_deepwalk.yaml --scenario official --seeds 0-4
+```
+
+### 跑多久、吃多少
+
+| 項目 | 數字 |
+|---|---|
+| 機器 | `ds05`，NVIDIA GB10 (Grace Blackwell, `sm_121`)，aarch64，20 cores，CUDA 13.0 |
+| 軟體 | python 3.12, torch 2.14.1+cu130, torch-geometric 2.8.1, pyg-lib 0.9.0, torch-cluster 1.6.3 |
+| 單一 seed | 訓練 300–540 秒（`official`），scoring 全部 valid + test pair 只要 0.06 秒 |
+| 全部 20 runs | 約 2.5 小時（node2vec 三個 scenario + DeepWalk 一個，各 5 seeds） |
+| 參數量 | 875,393 = embedding 546,176 (4,267 x 128) + MLP 329,217 |
+
+遠低於專題規定的單次 30 分鐘上限。
+
+**注意成本的形狀：stage 1 佔絕大部分，而且它是 CPU-bound，不是 GPU-bound。** PyG 把 CSR 圖留在 host memory、在 DataLoader 裡抽 walk，所以 `num_workers` 比 GPU 重要。GB10 是 unified memory，`nvidia-smi` 看不到 VRAM 數字，不過這個方法離 memory-bound 還很遠。
+
+---
+
+## 2. 方法長什麼樣、現在的數字
+
+### 兩個階段
+
+1. **Stage 1（無監督）**：在**訓練圖**上跑 biased random walk，然後 skip-gram with negative sampling（`torch_geometric.nn.Node2Vec`）。沒有 label，沒有 valid / test 邊。
+2. **Stage 2（監督）**：凍住 embedding，在 Hadamard product `z_u * z_v` 上train 一個 3 層 MLP，對 sampled non-edge 做 BCE。用 valid Hits@20 early stop，拿 best-valid 的權重去 score test。
+
+`score` 對 pair 是對稱的，因為 MLP 只看得到 `z_u * z_v`。
+
+### 結果
+
+小數，seeds 0–4 的 mean ± sample sd (n−1)，由 `common.evaluate` 計算。
+
+| 方法 | scenario | train | valid | test Hits@20 | test (%) |
+|---|---|---|---|---|---|
+| node2vec (q=4) | official | 0.3578 | 0.2898 | 0.1889 ± 0.0400 | 18.89 ± 4.00 |
+| node2vec (q=4) | edges0.5 | 0.1658 | 0.1109 | 0.0881 ± 0.0228 | 8.81 ± 2.28 |
+| node2vec (q=4) | random | 0.4505 | 0.4051 | 0.3612 ± 0.0392 | 36.12 ± 3.92 |
+| DeepWalk (q=1) | official | 0.3076 | 0.2533 | 0.1539 ± 0.0104 | 15.39 ± 1.04 |
+| OGB 論文 Table 11 | official | 0.3782 | 0.3292 | 0.2326 ± 0.0209 | 23.26 ± 2.09 |
+
+`official` 上的 per-seed test Hits@20 —— **這個離散程度本身就是結論，不是註腳**：
+
+| | seed 0 | seed 1 | seed 2 | seed 3 | seed 4 |
+|---|---|---|---|---|---|
+| node2vec | 0.1853 | 0.1989 | 0.1689 | 0.2497 | 0.1419 |
+| DeepWalk | 0.1497 | 0.1411 | 0.1647 | 0.1494 | 0.1645 |
+
+![node2vec 結果圖](../methods/node_embedding/node2vec/method_card_figure.png)
+
+*左：各 scenario 的 train / valid / test Hits@20，5 seeds 的 mean ± sd，虛線是 OGB 論文的 node2vec test 值。右：stage 1 的 skip-gram loss 平滑收斂，而 stage 2 的 valid Hits@20 在相鄰 epoch 之間劇烈跳動 —— 這就是為什麼在這個資料集上，靠單一 valid 峰值做 model selection 很脆弱。*
+
+### 這張表要讀出三件事
+
+1. **walk bias 是真的有效，而且撐到了 test。** `q = 4` 比 `q = 1` 高 0.035 test Hits@20（0.1889 vs 0.1539），相對提升 23%，而且完全不花額外計算。`q` 是只看 valid 選的，所以這是誠實的 held-out 改善，不是調參假象。它也是兩個 config 之間**唯一**的差別。
+2. **node2vec 是在背訓練圖，不是在學一般化。** `official` 上 train 0.3578 → test 0.1889，比值 1.9；`random` 上是 0.4505 → 0.3612，比值 1.25。方法完全一樣，**變的只有切分方式**。官方切分按 protein target 分組，test 的藥真的跟 walk 看過的東西不像，而 transductive embedding 沒有任何東西可以退回去依靠。這就是簡報裡要拿去跟 GraphSAGE 對比的那一點。
+3. **訓練邊砍一半，分數掉超過一半。** `edges0.5` 掉到 0.0881，是 `official` 的 47%，而邊只少了 50%。random walk 需要稠密圖才生得出有用的 co-occurrence 統計；`ogbl-ddi` 在全密度下平均 degree 就已經約 500，這個方法重度依賴它。
+
+### 超參數從哪來
+
+起點是 OGB 的 `ogbl-ddi` baseline：`examples/linkproppred/ddi/node2vec.py`（stage 1）和 `mlp.py`（stage 2）。**stage 1 的每一個值都是他們的**，只有 `p`/`q` 例外。stage 2 的值和 `q` 是我們**只看 valid**（seed 0, official）選的，符合 AGENTS.md 第 3 條，test 從沒被查看。
+
+值得記的幾個：`embedding_dim` 128（256 更差：valid 0.2493 vs 0.2712）、`context_size` 20、`q` 4.0（valid 0.2610 → 0.2712 → 0.3366，q=8/16 沒更好）、`hidden_channels` 512（OGB 是 256）、`dropout` 0.3（OGB 0.5）、`scorer_epochs` 500（OGB 200，best valid epoch 通常落在 350–450）、`scorer_lr` 0.005、`negatives: non_edge`。
+
+stage 2 這幾個改動在同一組 embedding 上把 valid 從 0.2172（OGB 預設）拉到 0.2671，`q = 4` 再拉到 0.3366。
+
+**Stage 2 的 negative sampling 必須排除訓練邊。** `ogbl-ddi` 對它的大小來說很稠密（4,267 個藥上有 1,067,911 條訓練邊，約佔所有可能 pair 的 12%），均勻抽 negative 的話大約**每八個就有一個其實是真的交互作用**。OGB 的 `mlp.py` 用 `negative_sampling(edge_index, ...)` 避開，我們用一個留在 GPU 上的 sorted-key lookup 做同件事（`negatives: non_edge`）。config 裡留著 `negatives: uniform` 只為了對照。
+
+---
+
+## 3. 跟論文 23.26 的差距：結論
+
+**先講結論：我們沒有復現到 0.2326，而且我們認為用這條 code path、以 5 seeds 平均的形式，它是達不到的。** 下面是完整的證據鏈，包含我們判斷錯誤的部分。
+
+| | test Hits@20 | 對照 |
+|---|---|---|
+| OGB 論文 "node2vec" 那列 | 0.2326 ± 0.0209 | — |
+| 我們的 `config.yaml` (q=4) | 0.1889 ± 0.0400 | 低 0.044，區間重疊 |
+| 我們的 `config_deepwalk.yaml` (q=1) | 0.1539 ± 0.0104 | 低 0.079，區間**不**重疊 |
+
+最後一列才是誠實的對照。我們去讀了 OGB 的 `node2vec.py`，**它從來沒有傳 `p` 或 `q`**，所以跑的是 PyG 預設 `p = q = 1` —— 他們發表的「node2vec」其實是 DeepWalk。我們 `q = 4` 那列是在他們的 baseline 上做改善，不是復現它。
+
+### 已排除的，每一項都有實測
+
+- **不是資料。** 我們的 `official` split 跟 OGB 自己的 split 檔案 byte-identical：train 1,067,911 / valid 133,489 (+101,882 neg) / test 133,489 (+95,599 neg)，每一個 tensor 的 `torch.equal` 都是 true。Dataset `version = 1`，跟論文同一版。
+- **不是指標。** `common.evaluate` 包的就是 OGB 自己的 `Evaluator(name="ogbl-ddi")`。
+- **不是他們的 baseline 有 leakage。** `raw/edge.csv.gz` 剛好 1,067,911 列，對比總共 1,334,889 條交互作用，所以他們的 `data.edge_index` 只有訓練圖。他們的 walk 看不到 valid / test 邊，我們也沒有。
+- **不是 early stopping。** 照他們的 protocol 原封不動跑（不 early stop、取最後一個 model）得到 0.1264，**比**我們 early-stop 的 0.1539 **更差**。
+- **不是 scoring 飽和或平手。** 最大的 logit 約 8.5，在那裡 float32 還能解析到約 3e-4 的 logit 差；strictly-greater 和 greater-or-equal 的結果完全一致。
+
+### 確定原因一：他們的 ± 只是 scorer 變異
+
+在他們的 `mlp.py` 裡，`for run in range(args.runs)` 只 reset predictor，而 `x = torch.load('embedding.pt')` 是在**迴圈外面**載入的。所以他們那 10 次 "run" 是在**同一份固定的 embedding** 上重抽 MLP。我們的 5 seeds 連 stage 1 一起重訓。
+
+照他們的 protocol 複製（固定一份 embedding、重啟 scorer 三次、epoch 看 valid 選）：
+
+| embedding | test（restart 平均） | scorer-only sd |
+|---|---|---|
+| seed 0 | 0.1505 | ± 0.0045 |
+| seed 1 | 0.1876 | ± 0.0085 |
+| seed 2 | 0.1697 | ± 0.0205 |
+| seed 3 | 0.1982 | ± 0.0123 |
+| seed 4 | 0.1703 | ± 0.0121 |
+
+scorer-only sd 平均 ± 0.012，跟他們的 ± 0.0209 同一個數量級 —— 所以他們的 error bar 衡量的真的是 scorer restart，不是方法本身。但要注意：**即使照他們的 protocol，我們沒有任何一份 embedding 到得了 0.2326**，所以「他們抽到好運的 embedding」也解釋不完。
+
+### 確定原因二：在這個切分上，valid 預測不了 test
+
+這是重要的那一個，也是為什麼剩下的差距不是調參能補的。
+
+| seed | valid | test |
+|---|---|---|
+| 0 | 0.3366 | 0.1853 |
+| 1 | 0.3209 | 0.1989 |
+| 2 | 0.3128 | 0.1689 |
+| 3 | 0.2387（最低） | 0.2497（最高） |
+| 4 | 0.2399 | 0.1419 |
+
+**valid 最差的那顆 seed，test 最好。** protein-target 切分讓 valid 和 test 成為**不同的分布**，所以在 valid 上做 model selection —— 我們和 OGB 都這麼做 —— 對 test 而言接近抽獎。
+
+最鋒利的證明：用 raw embedding 的 cosine 算 valid Hits@20（不經 scorer），顯示 OGB 的 100 個 stage-1 epoch 在 `q = 4` 下**訓練不足**（100 epoch 是 0.1140，300 epoch 達峰 0.1831）。把 5 顆 seed 全部重訓到 300 epoch 後：**valid 從 0.2898 升到 0.3206，test 從 0.1889 掉到 0.1575 ± 0.0141。** embedding 品質實打實進步 61%，卻讓頭條指標變差。
+
+所以我們**不**用 valid 去調 `embedding_epochs`，維持 OGB 的 100。完全揭露：我們是兩組都跑過才做這個決定，所以這個選擇並非對 test 數字無知；兩組都報出來，讓讀者自己判斷。
+
+### 一個值得記下來的錯誤判斷
+
+我最早排除 stage 1 的理由是「它的 skip-gram loss 從大約 epoch 20 就平了」。**那個推論是錯的。**
+
+loss 在**每一個設定**下都是平的（600 個 epoch 從 1.1477 到 1.1474），因為在平均 degree 約 500 的圖上，均勻抽到的 negative 大約每八個就有一個是真的邊，這給 loss 墊了一個很高的下限，使它對 embedding 品質不敏感。embedding 品質又繼續進步了 200 個 epoch，而 loss 完全沒有動。
+
+**不要用 stage-1 的 loss 來判斷 stage 1 已經收斂。**
+
+### 試過但沒用的
+
+在 valid、seed 0、`official` 上量：
+
+| 改動 | valid Hits@20 |
+|---|---|
+| baseline（uniform negative, 1:1） | 0.3220 |
+| stage-2 negative 比例 1:3 | 0.3124 |
+| stage-1 `num_negative_samples` 改 5（word2vec 慣例） | cosine 0.0589 vs 0.1831 |
+| degree-proportional（"hard"）negative | 0.0718 |
+
+degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻隨機 pair**（mean √(d_u·d_v) ≈ 350），而 positive 都是高 degree（≈ 800），所以 Hits@20 其實是在**獎勵**模型使用 degree 資訊。用 degree-matched negative 把它訓練掉，分數就毀了。
+
+### 我們認為剩下的是什麼
+
+我們的 per-seed test 範圍是 0.1419–0.2497，**包住** 0.2326，而 5-seed 平均的標準誤是 0.0179，所以論文值大約落在我們平均之上 2.4 個標準誤。合併「單一 embedding protocol」那一點，最合理的殘餘解釋是 **library drift**：那筆 leaderboard 紀錄來自 2020–21 年、對應 PyG 1.5/1.6，而 `Node2Vec` 的 walk sampler 和 skip-gram 此後都被重寫過（當時 `pyg-lib` 根本不存在，而今天 PyG 2.8 沒有它就拒跑 `Node2Vec`）。
+
+**我們無法直接驗證這一點**，因為在 aarch64 / CUDA 13 / torch 2.14 上安裝 2020 年代的 PyG 在這台機器上不可行。
+
+我們選擇把差距報出來，而不是把它調掉。`q` 和 scorer 都是在 valid 上擬合的；test 由 runner 在最後讀一次。
+
+---
+
+## 4. 三個一定要知道的地雷
+
+這三個的共同點是：**它們都不會報錯，只會讓你的數字悄悄變成錯的。**
+
+### 地雷一：`torch_cluster` 會靜默退回 uniform walk
+
+`torch_cluster` 的 biased-walk kernel **只在 `p = 1`、`q >= 1` 的區域是正確的**。超出這個範圍，它的 rejection sampler **安靜地回傳 uniform walk，不會 raise**。
+
+在一個 6-node 圖上實測（200,000 條 walk，walk 站在某個節點、從鄰居走過來，量「往外走」的機率）：
+
+| 設定 | 實測 | node2vec 理論 | |
+|---|---|---|---|
+| p=1, q=1 | 0.335 | 0.333 | 正確 |
+| p=1, q=2 | 0.199 | 0.200 | 正確 |
+| p=1, q=4 | 0.111 | 0.111 | 正確 |
+| p=1, q=10 | 0.049 | 0.048 | 正確 |
+| p=1, q=0.9 | 0.333 | 0.357 | 靜默退回 uniform |
+| p=1, q=0.5 | 0.333 | 0.500 | 靜默退回 uniform |
+| p=1, q=0.25 | 0.332 | 0.667 | 靜默退回 uniform |
+| p=2, q=1 | 0.333 | 0.400 | 靜默退回 uniform |
+| p=0.5, q=0.5 | 0.333 | 0.400 | 靜默退回 uniform |
+
+一個寫 `q = 0.5` 的 config 會訓練出純 DeepWalk，然後**以 node2vec 的名字報出來** —— 這種 bug 不會變成錯誤訊息，也不會變成一個明顯錯的數字。
+
+`Node2VecPredictor` 現在會對 `p != 1` 或 `q < 1` **直接拒絕執行**並說明原因，而 `tests/test_node2vec.py::test_walk_bias_is_actually_applied` 把上面那些機率釘住了。
+
+**實際代價**：我們能探索 **BFS-like** 方向（`q >= 1`，walk 留在原地附近），但**不能**探索 **DFS-like** 方向（`q < 1`，walk 往外推）。如果你想試 `q < 1`，需要另一套 walk 實作 —— 自己手寫那個 second-order sampler 是最直接的做法。
+
+### 地雷二：stage-1 的 loss 不能當收斂判據
+
+見第 3 節。重點重述一次：loss 的下限被「均勻 negative 裡有 1/8 是真邊」墊住了，所以它對 embedding 品質幾乎不敏感。要判斷 stage 1 好不好，用 **raw embedding 的 cosine Hits@20**（不經 scorer），不要看 loss。
+
+### 地雷三：不要用 valid 調 `embedding_epochs`
+
+見第 3 節確定原因二。在 `official` 這個 protein-target 切分上，valid 變好跟 test 變好**不是同一件事**，而且可以剛好反向。我們有一組直接的證據：valid +0.031、test −0.031。
+
+這不代表「不要用 valid」—— AGENTS.md 第 3 條要求用 valid 做 model selection，那是對的做法，也是唯一誠實的做法。這代表的是：**當 valid 上的改善只有一兩個百分點時，不要宣稱那是方法變好了。**
+
+---
+
+## 5. 檔案地圖
+
+| 檔案 | 是什麼 |
+|---|---|
+| `model.py` | `Node2VecPredictor`、`LinkMLP` scorer，以及 walk-backend 的防護檢查 |
+| `config.yaml` | node2vec 超參數（committed 的結果用的就是這份） |
+| `config_deepwalk.yaml` | `p = q = 1`，DeepWalk / OGB-baseline 的對照 |
+| `walkthrough.ipynb` | 載資料 → 在 6-node 圖上看 walk → 訓練 → scoring → Hits@20（約一分鐘跑完） |
+| `method_card.md` | 給簡報負責人的一頁：直覺、目標函數、`p`/`q` 實例、圖 |
+| `method_card_figure.png` | 上面那張圖 |
+| `README.md` | 完整的方法文件（本報告第 1–5 節的英文來源） |
+| `../deepwalk/` | `p = q = 1` 的 subclass，讓 DeepWalk 結果落在自己的目錄 |
+| `results/node_embedding/{node2vec,deepwalk}/` | 每個 scenario、每顆 seed 的 `metrics.json` + `train_log.csv` |
+
+**關於 `walkthrough.ipynb` 的一個提醒**：notebook 裡印出來的數字（valid 約 0.0151）非常小，那是**故意的** —— 它跑的是一分鐘版設定（10 + 30 epoch，而非 100 + 500）。真正的數字在 `README.md` 和本報告第 2 節。notebook 的 markdown cell 13 有寫這件事，別以為是壞了。
+
+`tests/test_node2vec.py` 覆蓋 interface contract（shape、對稱性、log 欄位、沒有 test leakage、early stopping、negative sampling），跑在 8-node 的 toy split 上 —— 用普通 `pytest` 就能跑，不需要下載資料。
+
+---
+
+## 6. 還沒做完的事（這是真正交接給你的部分）
+
+### 一定要處理的
+
+1. **分支還沒 push，PR 還沒開。** `method/node2vec` 有 5 個 commit 停在本機（`e5d2d23` 是最新的）。ds05 上沒有任何 GitHub 認證（`gh auth status` 說沒登入，HTTPS push 問 username），所以推不上去。**接手的人需要在有認證的機器上 push，或在 ds05 上設好 credential。** 工作目錄是乾淨的，不會有未提交的東西掉掉。
+
+2. **`requirements.txt` 的缺口要給 common owner 處理。** 它少了 `pyg-lib`（PyG 2.8 的 `Node2Vec` 必需）和 `torch_cluster`（biased walk 必需）。這兩個都**不能寫成普通的 pin**，而且 `pyg-lib` 不在 PyPI 上。AGENTS.md 第 5 條禁止我們改 `common/`，而 `requirements.txt` 是全組共用的，所以我把安裝步驟寫在方法的 README 裡，沒有動那個檔案。**這件事應該開一個 issue 給 data/eval owner**，否則下一個裝環境的人會卡在同一個地方。
+
+3. **Demo owner 還沒成功重跑過。** 這是 definition of done 的一項，不是我能自己打勾的。
+
+### 可以接的實驗方向
+
+4. **300-epoch 那組結果要不要進 `results/`。** 我把它存在 session 的 scratchpad，沒有 commit（committed 的結果是 100-epoch 那組）。它是「valid 變好、test 變差」最直接的證據，如果簡報要講那一頁，把它當對照組 commit 進去是合理的。要注意 AGENTS.md 第 7 條：不要靜默覆蓋，`--overwrite` 只用在你確定要取代自己的 run 時。
+
+5. **`q < 1`（DFS-like）完全沒測過**，因為地雷一。要測就得自己寫 second-order walk sampler。考慮到 `ogbl-ddi` 平均 degree 約 500、而 `q = 4` 這個「更局部」的方向明顯有效，我**預期 `q < 1` 會更差** —— 但這是沒驗證的猜測，而且驗證它本身就是一個乾淨的小實驗。
+
+6. **Stage 1 和 stage 2 的 seed 沒有拆開。** 現在一顆 seed 同時決定 embedding 和 scorer。拆開之後就能把變異來源分乾淨：embedding 的變異有多少、scorer 的變異有多少。第 3 節的 scorer-only 表格已經是手工做了一部分，但不是跑在 CLI 裡。
+
+7. **`official` 的分布偏移值得一張圖。** 「test 的藥按 protein target 跟 train 分開」這件事目前是用文字和數字講的。如果有人畫得出 train / valid / test 三組在 degree 或 embedding 空間上的分布差異，那會是整個簡報最有說服力的一張圖。
+
+### 給簡報負責人的一句話
+
+如果只能從這個方法挑一頁上台講，挑 **「valid 變好、test 反而變差」** 那一頁（`method_card.md` 的 "The slide worth stealing"）。方法論的點是：**validation split 會繼承切分方式本身的偏誤**。當切分是刻意對抗性的，valid 分數更高並不是模型更好的證據，而一個在 valid 上選出來的 benchmark 數字，裡面就帶著那場抽獎。
+
+---
+
+## 7. 引用
+
+- Grover, A. & Leskovec, J. **node2vec: Scalable Feature Learning for Networks.** KDD 2016. doi.org/10.1145/2939672.2939754 —— 方法本體，以及 `p`/`q` biased walk。
+- Perozzi, B., Al-Rfou, R. & Skiena, S. **DeepWalk: Online Learning of Social Representations.** KDD 2014. doi.org/10.1145/2623330.2623732 —— `p = q = 1` 的特例。
+- Mikolov, T. et al. **Distributed Representations of Words and Phrases and their Compositionality.** NeurIPS 2013. —— skip-gram with negative sampling。
+- Hu, W. et al. **Open Graph Benchmark: Datasets for Machine Learning on Graphs.** NeurIPS 2020. arxiv.org/abs/2005.00687 —— `ogbl-ddi`、Hits@20 protocol、baseline 數字（Table 11，百分比）。參考超參數來自 github.com/snap-stanford/ogb 的 `examples/linkproppred/ddi/node2vec.py` 和 `mlp.py`。
+
+---
+
+*本報告由 `docs/handover-node2vec.md` 以 `docs/md2pdf.py` 產生。要改內容請改那份 markdown，再重新產生 PDF。*
+
+```
+python docs/md2pdf.py docs/handover-node2vec.md docs/handover-node2vec.pdf
+```
