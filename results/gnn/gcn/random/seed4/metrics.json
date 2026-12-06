@@ -1,0 +1,42 @@
+{
+  "method": "gcn",
+  "family": "gnn",
+  "deep_dive": false,
+  "scenario": "random",
+  "seed": 4,
+  "hits": {
+    "train": {
+      "10": 0.6807152649281963,
+      "20": 0.8051749582362592,
+      "50": 0.872588752631303
+    },
+    "valid": {
+      "10": 0.6567357609990336,
+      "20": 0.7863943845560308,
+      "50": 0.8577261047726779
+    },
+    "test": {
+      "10": 0.5943036504880552,
+      "20": 0.7277828135651627,
+      "50": 0.8537782139352306
+    }
+  },
+  "train_seconds": 2190.765,
+  "inference_seconds": 0.133,
+  "num_params": 1289985,
+  "hardware": "cpu (arm64)",
+  "config": {
+    "hidden_channels": 256,
+    "num_layers": 2,
+    "predictor_layers": 2,
+    "dropout": 0.5,
+    "lr": 0.005,
+    "batch_size": 65536,
+    "epochs": 200,
+    "patience": 50,
+    "grad_clip": 1.0,
+    "sparse_adjacency": true,
+    "device": "auto"
+  },
+  "git_commit": "c7f00ca"
+}

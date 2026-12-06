@@ -7,3 +7,4 @@ pyyaml
 pandas
 matplotlib
 pytest
+jupyter  # runs the deep-dive walkthrough.ipynb notebooks
