@@ -92,7 +92,7 @@ OGB 的 `official` 切分**不是隨機切的**：它按蛋白質靶點把藥物
 
 **(b) 矩陣分解（`other` 家族的比較基準）** —— 把鄰接矩陣 `A` 近似成 `Z Zᵀ`，每個節點學一個向量，用 BCE 或 ranking loss 訓練。本質上就是 collaborative filtering 搬到圖上。OGB 的數字是 13.68%。
 
-**(c) 隨機遊走 node embedding（`node_embedding` 家族，也就是本報告）** —— 在圖上跑 random walk，把 walk 當句子、節點當詞，套 word2vec 的 skip-gram 學 embedding。DeepWalk 是不加偏的版本，node2vec 多了 `p` / `q` 兩個參數控制 walk 要留在原地附近（BFS-like）還是往外跑（DFS-like）。OGB 的數字是 23.26%。
+**(c) 隨機遊走 node embedding（`node_embedding` 家族，也就是本報告）** —— 在圖上跑 random walk，把 walk 當句子、節點當詞，套 word2vec 的 skip-gram 學 embedding。DeepWalk 是不加偏的版本，node2vec 多了 `p` / `q` 兩個參數控制 walk 要留在原地附近（BFS-like）還是往外跑（DFS-like）；兩者的差別本節最後有單獨一段。OGB 的數字是 23.26%。
 
 > 值得知道的連結：Qiu et al. (WSDM 2018) 證明了 DeepWalk、node2vec、LINE 這些方法**其實都在隱式地分解一個矩陣** —— 大致上是「隨機遊走轉移矩陣前 T 階冪次的平均」取對數。所以 (b) 和 (c) 不是兩種哲學，而是同一件事的兩種寫法：(c) 分解的是高階鄰近關係，(b) 分解的是一階鄰接矩陣。random walk 的作用是**不用把那個稠密的高階矩陣真的算出來**。
 
@@ -131,6 +131,43 @@ OGB 的 `official` 切分**不是隨機切的**：它按蛋白質靶點把藥物
 - 比 (d) GNN 少了**message passing** —— 它是查表，所以吃盡分布偏移的虧。
 
 它也是個很好的教學起點，因為它把「表示學習」和「下游預測」切得乾乾淨淨：stage 1 完全不看 label，stage 2 才訓練分類器。這個兩階段結構讓你可以單獨量「embedding 有多好」，這在第 5 節診斷差距的時候就派上了用場。
+
+### 家族內部：DeepWalk 和 node2vec 差在哪
+
+一句話：**兩者的 pipeline 完全一樣，只差「怎麼走」那一步。**
+
+**DeepWalk（Perozzi et al., KDD 2014）** 三個步驟：
+
+1. 從每個節點出發，跑若干條固定長度的 **uniform random walk** —— 下一步從鄰居裡等機率抽。
+2. 把每條 walk 當成一個句子，節點當成詞。
+3. 餵進 word2vec 的 skip-gram，學出每個節點一個向量。
+
+它真正的貢獻是一個觀念：**圖上 random walk 產生的序列，統計性質跟自然語言的句子很像**（節點出現頻率跟詞頻一樣呈 power law），所以 NLP 那整套表示學習可以直接搬過來。原論文用 hierarchical softmax，現在的實作普遍改成 negative sampling。
+
+**node2vec（Grover & Leskovec, KDD 2016）** 只動第 1 步：把 uniform walk 換成**二階偏置 walk**，其餘完全不變。「二階」的意思是下一步去哪，不只看現在在哪，還要看**上一步從哪來**。設上一步在 `t`、現在在 `v`、候選的下一步是 `x`：
+
+| `x` 和 `t` 的關係 | 未正規化機率 |
+|---|---|
+| `x == t`，走回頭路 | `1/p` |
+| `x` 是 `t` 的鄰居，在原地打轉 | `1` |
+| 其他，往外走 | `1/q` |
+
+- **`p`（return parameter）** 越大，越不愛走回頭路。
+- **`q`（in-out parameter）** 越大，walk 越傾向留在起點附近，像 **BFS**；`q` 越小越往外衝，像 **DFS**。
+- `p = q = 1` 時三種機率都是 1，退化成 uniform walk —— **那就是 DeepWalk**。
+
+原論文的詮釋是這兩個方向對應兩種不同的相似性：DFS-like 捕捉 homophily（屬於同一個社群），BFS-like 捕捉 structural equivalence（在圖裡扮演類似的角色）。
+
+**在這個專題裡，差別具體長這樣：**
+
+- **程式上是同一個 class。** `config_deepwalk.yaml` 只是把 `p`/`q` 設成 1，所以 `deepwalk` 是 `Node2VecPredictor` 的 subclass，存在的理由只是讓結果落在自己的目錄。
+- **數字上**（`official`，5 seeds）：DeepWalk test 0.1539 ± 0.0104，node2vec（`q = 4`）0.1889 ± 0.0400。valid 上 `q` 的掃描是 0.2610（q=1）→ 0.2712（q=2）→ 0.3366（q=4）。
+- **OGB leaderboard 上那個 "node2vec" 其實是 DeepWalk。** 他們的腳本從來沒傳 `p`/`q`，跑的是 PyG 的預設值 1。所以要跟 23.26% 對照，該用的是 `config_deepwalk.yaml` 那一組，不是我們的主設定 —— 第 5 節有完整說明。
+
+兩個必須誠實講的限制：
+
+1. **`q < 1`（DFS-like）我們沒測過。** `torch_cluster` 的 walk kernel 只在 `p = 1, q >= 1` 正確，其他區域會**靜默退回 uniform**（第 6 節地雷一）。所以「BFS-like 在這張圖上比較好」是量出來的，「DFS-like 比較差」是推測。
+2. **不要把 `q = 4` 有效直接說成「`ogbl-ddi` 的訊號是 structural equivalence」。** 那是套用原論文的詮釋，我們沒有設計實驗驗證它。能說的是：在平均 degree 約 500 的圖上，**讓 walk 更局部**確實有效。
 
 ---
 
@@ -496,5 +533,5 @@ degree 那個結果很有啟發性：官方 valid/test 的 negative 是**均勻�
 *本報告由 `docs/handover-node2vec.md` 以 `docs/md2pdf.py` 產生。要改內容請改那份 markdown，再重新產生 PDF。*
 
 ```
-python docs/md2pdf.py docs/handover-node2vec.md docs/handover-node2vec.pdf
+~/venvs/sldl-ddi/bin/python3 docs/md2pdf.py docs/handover-node2vec.md docs/handover-node2vec.pdf
 ```
