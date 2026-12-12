@@ -1,0 +1,252 @@
+{
+  "quickRunId": "20261211T153000Z-e7257254",
+  "scenario": "official",
+  "seed": 0,
+  "splitFingerprint": "2fd5f8c0449c19e7",
+  "runs": [
+    {
+      "method": "common_neighbors",
+      "family": "link_prediction",
+      "scoreKind": "topology",
+      "scores": {
+        "AB": 2.0,
+        "AC": 2.0,
+        "AE": 0.0
+      },
+      "threshold20": 634.0,
+      "hits20": {
+        "valid": 0.09467446755912472,
+        "test": 0.1772955074949996
+      },
+      "config": {},
+      "completedEpochs": {},
+      "source": {
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/common_neighbors/official/seed0/metrics.json": "0d827a0f3ce0a1ae52166c9a26bc7d7dee67caf56f0eecbc87fd60061054b04c",
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/common_neighbors/official/seed0/scores_valid.pt": "e918693434d140cefd41cf59be8537a0410d3c5a6ad307522ea5fdbb96c9d112",
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/common_neighbors/official/seed0/train_log.csv": "e32075232b0c83db3a8bf6c3d41b04af912f9f30dfcfa9bca0b2ae3449a7cf31"
+      }
+    },
+    {
+      "method": "resource_allocation",
+      "family": "link_prediction",
+      "scoreKind": "topology",
+      "scores": {
+        "AB": 0.0035904645919799805,
+        "AC": 0.0035904645919799805,
+        "AE": 0.0
+      },
+      "threshold20": 0.8395109176635742,
+      "hits20": {
+        "valid": 0.07245540831079715,
+        "test": 0.06226730292383642
+      },
+      "config": {},
+      "completedEpochs": {},
+      "source": {
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/resource_allocation/official/seed0/metrics.json": "1f3ace50e0d01ee77fc9ed2c196d911e9638647d0344445edb17fa729eb086b9",
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/resource_allocation/official/seed0/scores_valid.pt": "6e40d90b1ed051820bf99e8786d420c390ddd06099b2a7e7cf3987f0774f1dd6",
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/resource_allocation/official/seed0/train_log.csv": "e32075232b0c83db3a8bf6c3d41b04af912f9f30dfcfa9bca0b2ae3449a7cf31"
+      }
+    },
+    {
+      "method": "power_law_cn",
+      "family": "link_prediction",
+      "scoreKind": "topology",
+      "scores": {
+        "AB": 0.5615963935852051,
+        "AC": 0.5615963935852051,
+        "AE": 0.0
+      },
+      "threshold20": 161.92442321777344,
+      "hits20": {
+        "valid": 0.09865981466637701,
+        "test": 0.18909423248357543
+      },
+      "config": {
+        "beta": 0.2
+      },
+      "completedEpochs": {},
+      "source": {
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/power_law_cn/official/seed0/metrics.json": "abe4a72ddacd22b8ae5cfb7af023ba21675c4f357b4d5d2e17a0fd8c82fd891c",
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/power_law_cn/official/seed0/scores_valid.pt": "2817ce64122af4802a030040c89f6a6e9e53b2f89c0aabcca740d6fbbeee40d7",
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/power_law_cn/official/seed0/train_log.csv": "e32075232b0c83db3a8bf6c3d41b04af912f9f30dfcfa9bca0b2ae3449a7cf31"
+      }
+    },
+    {
+      "method": "local_path",
+      "family": "link_prediction",
+      "scoreKind": "topology",
+      "scores": {
+        "AB": 2.00431489944458,
+        "AC": 2.0025620460510254,
+        "AE": 0.0005280000041238964
+      },
+      "threshold20": 634.54833984375,
+      "hits20": {
+        "valid": 0.09486174890814973,
+        "test": 0.17734045501876558
+      },
+      "config": {
+        "alpha": 1e-06
+      },
+      "completedEpochs": {},
+      "source": {
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/local_path/official/seed0/metrics.json": "8c2a2c2eb9e911929919b261c59a4865402e52c7bc50ac75d03a41f92a3ab206",
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/local_path/official/seed0/scores_valid.pt": "d76bf8aaa7ed373115d068754cf8f806b5a416ca3914b4b23f16c98a53206018",
+        "demo/quick_runs/20261211T153000Z-e7257254/link_prediction/local_path/official/seed0/train_log.csv": "e32075232b0c83db3a8bf6c3d41b04af912f9f30dfcfa9bca0b2ae3449a7cf31"
+      }
+    },
+    {
+      "method": "random_baseline",
+      "family": "other",
+      "scoreKind": "baseline",
+      "scores": {
+        "AB": 0.3095497786998749,
+        "AC": 0.06835897266864777,
+        "AE": 0.024983178824186325
+      },
+      "threshold20": 0.9998723864555359,
+      "hits20": {
+        "valid": 0.0001423338252590101,
+        "test": 0.00019477260298601383
+      },
+      "config": {},
+      "completedEpochs": {},
+      "source": {
+        "demo/quick_runs/20261211T153000Z-e7257254/other/random_baseline/official/seed0/metrics.json": "e11ef420115d459dbf9fed5354b6f7c7513c9df207095ca52fd20ba53156566d",
+        "demo/quick_runs/20261211T153000Z-e7257254/other/random_baseline/official/seed0/scores_valid.pt": "779c32c9047fc7cec53d24b6269f2457dc97d5933c7f4898949404107317b2a4",
+        "demo/quick_runs/20261211T153000Z-e7257254/other/random_baseline/official/seed0/train_log.csv": "e32075232b0c83db3a8bf6c3d41b04af912f9f30dfcfa9bca0b2ae3449a7cf31"
+      }
+    },
+    {
+      "method": "deepwalk",
+      "family": "node_embedding",
+      "scoreKind": "sigmoid",
+      "scores": {
+        "AB": 0.075162872672081,
+        "AC": 0.11257537454366684,
+        "AE": 0.09645300358533859
+      },
+      "threshold20": 0.9525043964385986,
+      "hits20": {
+        "valid": 0.008839679673980628,
+        "test": 0.005588475454906397
+      },
+      "config": {
+        "embedding_dim": 128,
+        "walk_length": 40,
+        "context_size": 20,
+        "walks_per_node": 10,
+        "p": 1.0,
+        "q": 1.0,
+        "num_negative_samples": 1,
+        "embedding_epochs": 10,
+        "embedding_lr": 0.01,
+        "embedding_batch_size": 256,
+        "num_workers": 0,
+        "hidden_channels": 512,
+        "num_layers": 3,
+        "dropout": 0.3,
+        "scorer_epochs": 30,
+        "scorer_lr": 0.005,
+        "scorer_batch_size": 65536,
+        "negatives": "non_edge",
+        "eval_every": 5,
+        "patience": 25,
+        "device": "cuda"
+      },
+      "completedEpochs": {
+        "embedding": 10,
+        "scorer": 30
+      },
+      "source": {
+        "demo/quick_runs/20261211T153000Z-e7257254/node_embedding/deepwalk/official/seed0/metrics.json": "5b0639d4f27c75286456013fdf931e760ea239112bff5ddea51eeab6abca6024",
+        "demo/quick_runs/20261211T153000Z-e7257254/node_embedding/deepwalk/official/seed0/scores_valid.pt": "709bc7bd1623feb44aa8381767a08bd504862f6e123249d659b868a8b6e03279",
+        "demo/quick_runs/20261211T153000Z-e7257254/node_embedding/deepwalk/official/seed0/train_log.csv": "32a5e84bf7fcede1dfab4b9afafa876da699504c49df2c1878f37aef37a6758c"
+      }
+    },
+    {
+      "method": "gcn",
+      "family": "gnn",
+      "scoreKind": "logit",
+      "scores": {
+        "AB": -2.510869264602661,
+        "AC": -4.805805206298828,
+        "AE": -2.148585081100464
+      },
+      "threshold20": 3.5439698696136475,
+      "hits20": {
+        "valid": 0.11717819445797031,
+        "test": 0.11502820457116317
+      },
+      "config": {
+        "hidden_channels": 256,
+        "num_layers": 2,
+        "predictor_layers": 2,
+        "dropout": 0.5,
+        "lr": 0.005,
+        "batch_size": 65536,
+        "epochs": 5,
+        "patience": 50,
+        "grad_clip": 1.0,
+        "sparse_adjacency": true,
+        "device": "cuda"
+      },
+      "completedEpochs": {
+        "train": 5
+      },
+      "source": {
+        "demo/quick_runs/20261211T153000Z-e7257254/gnn/gcn/official/seed0/metrics.json": "81c97327cba058a180f43d4c59d36de0c53c0e83a3743635f726f25b6c065271",
+        "demo/quick_runs/20261211T153000Z-e7257254/gnn/gcn/official/seed0/scores_valid.pt": "0bed26e987b599608a8c50d2910dce0f8445dcf30fe39b223b0ad15b1d0408b2",
+        "demo/quick_runs/20261211T153000Z-e7257254/gnn/gcn/official/seed0/train_log.csv": "cb5888d823ad1655bcb25c69ee64d515ae833787b0f726620087362b5a3a9354"
+      }
+    },
+    {
+      "method": "node2vec_ep300",
+      "family": "node_embedding",
+      "scoreKind": "sigmoid",
+      "scores": {
+        "AB": 0.9713223576545715,
+        "AC": 0.0013324299361556768,
+        "AE": 8.996395627036691e-05
+      },
+      "threshold20": 0.9793915152549744,
+      "hits20": {
+        "valid": 0.26431391350598177,
+        "test": 0.16125673276449745
+      },
+      "config": {
+        "embedding_dim": 128,
+        "walk_length": 40,
+        "context_size": 20,
+        "walks_per_node": 10,
+        "p": 1.0,
+        "q": 4.0,
+        "num_negative_samples": 1,
+        "embedding_epochs": 300,
+        "embedding_lr": 0.01,
+        "embedding_batch_size": 256,
+        "num_workers": 0,
+        "hidden_channels": 512,
+        "num_layers": 3,
+        "dropout": 0.3,
+        "scorer_epochs": 30,
+        "scorer_lr": 0.005,
+        "scorer_batch_size": 65536,
+        "negatives": "non_edge",
+        "eval_every": 5,
+        "patience": 25,
+        "device": "cuda"
+      },
+      "completedEpochs": {
+        "embedding": 300,
+        "scorer": 30
+      },
+      "source": {
+        "demo/quick_runs/20261211T153000Z-e7257254/node_embedding/node2vec_ep300/official/seed0/metrics.json": "c75b63afc71975878d0e67546ab73e9671f27d7461e3e81a63e9bc682ecc01ca",
+        "demo/quick_runs/20261211T153000Z-e7257254/node_embedding/node2vec_ep300/official/seed0/scores_valid.pt": "1dd27fc81ee8db5d5ce4656ffa22da730db01d98daf663364d93ebf2f191354f",
+        "demo/quick_runs/20261211T153000Z-e7257254/node_embedding/node2vec_ep300/official/seed0/train_log.csv": "8ac03451f7ca3ec58eb3cc71715088a6ee65d64ddb89ee2b175421e5382e0942"
+      }
+    }
+  ]
+}

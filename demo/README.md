@@ -1,5 +1,29 @@
 # SLDL Group 10 · Link Prediction Demo
 
+## Demo v3 · Jupyter Notebook
+
+開啟 [demo_v3.ipynb](demo_v3.ipynb)。在 repo 根目錄啟動 JupyterLab，選 **Restart Kernel and Run All Cells** 啟用七章的逐步操作。
+
+```powershell
+python -m pip install jupyterlab ipywidgets
+python -m jupyterlab
+```
+
+V3 使用同一份已驗證的 `web/assets/demo.v1.json`。播放不需要模型權重、GPU 或本機網站服務。GitHub 預覽可看到已存的靜態結果。要用 Notebook 現場互動，請在 JupyterLab 重跑各儲存格。下方的 V2 網頁仍可做錄影備援。
+
+在三個 Family 章節，上方選單切換方法，同一條步驟條同步更新左邊 A–B 和右邊 A–C。權重例、橋接遊走和三點鏈各有可展開的補充區，有自己的方法選單。比較方法若缺這兩組配對的實測分數，主畫面會顯示缺值，完整測試結果仍可在 Full Benchmark 查看。
+
+Node2Vec 兩欄下方的下一跳機率使用官方完整訓練圖。表內列出圖上鄰居，其他鄰居以機率合計呈現。需要重建這份資料時，在已有官方資料與專案環境的建置機執行 `python -m demo.export_walk_v3`；展示時直接讀取 `walk_v3.json`。
+
+原 Quick run 包含 AA、node2vec 和 GraphSAGE。其餘方法使用相同 Official split 與 seed 0 補跑到原 Quick run 根目錄下的各方法資料夾。DeepWalk 跑 10 + 30 epochs，GCN 跑 5 epochs，node2vec 300 ep. 保留 300 個 embedding epochs 並搭配 30 個 scorer epochs。V3 由 `quick_v3.json` 讀取補跑的配對分數，揭曉章節可展開查看全部補跑方法。Full Benchmark 仍使用正式五 seed 結果。
+
+```powershell
+python -m demo.complete_quick_runs
+python -m demo.export_quick_v3
+```
+
+第一條指令略過已有 `metrics.json` 的補跑結果，可用 `--method` 指定單一方法。第二條指令核對切分、配對索引與已存的 valid 指標，再匯出三組配對分數、門檻和來源雜湊。
+
 ## Demo v2 · 互動式網頁
 
 在 repo 根目錄執行下方指令，開啟 http://127.0.0.1:8000/ 。
