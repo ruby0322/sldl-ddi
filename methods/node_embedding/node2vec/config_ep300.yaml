@@ -1,0 +1,44 @@
+# node2vec on ogbl-ddi, stage 1 trained to 300 epochs instead of 100.
+#
+# This is a COUNTER-EXAMPLE, not a better model. Every value is identical to `config.yaml`
+# except `embedding_epochs`. Training stage 1 three times longer makes the embeddings
+# measurably better (raw-embedding cosine valid Hits@20 0.1140 -> 0.1831, +61%) and makes the
+# headline number worse: valid 0.2898 -> 0.3206, test 0.1889 -> 0.1575. On ogbl-ddi's
+# protein-target split, valid improvements do not transfer to test.
+#
+# It is committed so the claim has results behind it rather than a sentence in a README.
+# `config.yaml` remains the method's configuration; do not treat this one as a tuning result.
+# See methods/node_embedding/node2vec/README.md, "Why we could not reproduce 23.26".
+
+# --- stage 1: biased random walks + skip-gram with negative sampling -----------------
+embedding_dim: 128          # OGB --embedding_dim (256 was worse on valid: 0.2493 vs 0.2712)
+walk_length: 40             # OGB --walk_length
+context_size: 20            # OGB --context_size (skip-gram window; 10 was worse at q=2)
+walks_per_node: 10          # OGB --walks_per_node
+# OGB's own "node2vec" row never passes p/q, so it runs PyG's defaults p = q = 1 — i.e. DeepWalk.
+# q > 1 biases walks to stay in the neighbourhood they started in (BFS-like). On a graph with
+# average degree ~500 that matters a lot: valid Hits@20 goes 0.2610 (q=1) -> 0.2712 (q=2) ->
+# 0.3366 (q=4). q = 8 and 16 gave 0.2946 and 0.3301, i.e. no better than q = 4 within seed noise.
+# Only p = 1, q >= 1 is permitted: the walk kernel silently returns uniform walks elsewhere.
+p: 1.0                      # return parameter (must be 1 — see README)
+q: 4.0                      # in-out parameter: BFS-like, keeps walks local
+num_negative_samples: 1
+# The one value that differs from config.yaml. See the header: longer stage-1 training improves
+# the embeddings and lowers test Hits@20, which is the whole point of keeping this run around.
+embedding_epochs: 300       # config.yaml uses OGB's 100
+embedding_lr: 0.01          # OGB --lr (SparseAdam)
+embedding_batch_size: 256   # OGB --batch_size (start nodes per step)
+num_workers: 4              # OGB node2vec.py loader num_workers
+
+# --- stage 2: MLP link scorer on the Hadamard product z_u * z_v ----------------------
+# Tuned on valid: OGB's defaults (hidden 256, dropout 0.5, lr 0.01, 200 epochs) gave 0.2172;
+# these gave 0.2671 on the same embeddings. num_layers 2 was much worse (0.1247).
+hidden_channels: 512        # OGB default 256
+num_layers: 3               # OGB --num_layers
+dropout: 0.3                # OGB default 0.5
+scorer_epochs: 500          # OGB default 200; best valid epoch here is typically 350-450
+scorer_lr: 0.005            # OGB default 0.01
+scorer_batch_size: 65536    # OGB --batch_size (64 * 1024)
+negatives: non_edge         # resample negatives colliding with a train edge (as OGB's negative_sampling)
+eval_every: 5               # valid Hits@20 every 5 scorer epochs (OGB's --eval_steps)
+patience: 25                # early stopping: 25 evals = 125 epochs without a valid improvement

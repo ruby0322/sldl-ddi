@@ -1,0 +1,51 @@
+{
+  "method": "deepwalk",
+  "family": "node_embedding",
+  "deep_dive": false,
+  "scenario": "official",
+  "seed": 3,
+  "hits": {
+    "train": {
+      "10": 0.2055600086898546,
+      "20": 0.2969832720299051,
+      "50": 0.3782933425226049
+    },
+    "valid": {
+      "10": 0.16126422401845844,
+      "20": 0.239278142768318,
+      "50": 0.31371124212481927
+    },
+    "test": {
+      "10": 0.10040527683929013,
+      "20": 0.14935313022046762,
+      "50": 0.24625250020600947
+    }
+  },
+  "train_seconds": 480.52,
+  "inference_seconds": 0.069,
+  "num_params": 875393,
+  "hardware": "NVIDIA GB10",
+  "config": {
+    "embedding_dim": 128,
+    "walk_length": 40,
+    "context_size": 20,
+    "walks_per_node": 10,
+    "p": 1.0,
+    "q": 1.0,
+    "num_negative_samples": 1,
+    "embedding_epochs": 100,
+    "embedding_lr": 0.01,
+    "embedding_batch_size": 256,
+    "num_workers": 4,
+    "hidden_channels": 512,
+    "num_layers": 3,
+    "dropout": 0.3,
+    "scorer_epochs": 500,
+    "scorer_lr": 0.005,
+    "scorer_batch_size": 65536,
+    "negatives": "non_edge",
+    "eval_every": 5,
+    "patience": 25
+  },
+  "git_commit": "dd965ed"
+}
