@@ -1,0 +1,77 @@
+{
+  "splitFingerprint": "2fd5f8c0449c19e7",
+  "configs": {
+    "node2vec": {
+      "p": 1.0,
+      "q": 4.0
+    },
+    "deepwalk": {
+      "p": 1.0,
+      "q": 1.0
+    },
+    "node2vec_ep300": {
+      "p": 1.0,
+      "q": 4.0
+    }
+  },
+  "states": {
+    "-:A": {
+      "degree": 14,
+      "counts": {
+        "first": 14
+      },
+      "visible": {
+        "B": null,
+        "C": null,
+        "X": "first",
+        "Y": "first",
+        "D": null
+      }
+    },
+    "A:X": {
+      "degree": 442,
+      "counts": {
+        "back": 1,
+        "near": 9,
+        "out": 432
+      },
+      "visible": {
+        "A": "back",
+        "B": "out",
+        "C": "out",
+        "Y": null,
+        "D": null
+      }
+    },
+    "X:B": {
+      "degree": 648,
+      "counts": {
+        "back": 1,
+        "near": 160,
+        "out": 487
+      },
+      "visible": {
+        "A": null,
+        "C": null,
+        "X": "back",
+        "Y": "out",
+        "D": "out"
+      }
+    },
+    "X:C": {
+      "degree": 1553,
+      "counts": {
+        "back": 1,
+        "near": 175,
+        "out": 1377
+      },
+      "visible": {
+        "A": null,
+        "B": null,
+        "X": "back",
+        "Y": "out",
+        "D": null
+      }
+    }
+  }
+}
