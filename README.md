@@ -9,9 +9,20 @@ team 10's final project for NTU SLDL (IM5056), Fall 2026.
 # 1. Install the PyTorch build for your machine (CPU, CUDA, or the course workstation's aarch64 build).
 # 2. Then:
 pip install -r requirements.txt
-python -m common.data --download   # downloads and verifies ogbl-ddi into data/
+# 3. node2vec and DeepWalk also need two compiled packages (see below):
+pip install pyg-lib torch_cluster -f https://data.pyg.org/whl/torch-2.9.0+cu128.html
+# 4. Get the data and test:
+python -m common.data --download   # downloads and verifies ogbl-ddi into data/ (no-op if already there)
 pytest                             # should pass
 ```
+
+`pyg-lib` and `torch_cluster` aren't in `requirements.txt` because their wheels must match the installed
+PyTorch build. The URL above is for PyTorch 2.9 with CUDA 12.8; change `torch-<version>+<cuda>` to match
+the output of `python -c "import torch; print(torch.__version__)"`, using `.0` for the patch version
+(2.9.1 uses `torch-2.9.0`). If there's no `torch_cluster` wheel for that build, compile it with
+`pip install torch_cluster --no-build-isolation`. Without these packages, the node2vec tests fail; the other
+methods still work. Details are in the
+[node2vec README](methods/node_embedding/node2vec/README.md#environment--read-this-before-installing).
 
 ## Quick start
 
